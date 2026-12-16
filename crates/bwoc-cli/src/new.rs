@@ -216,9 +216,8 @@ pub fn incarnate(
         eprintln!("bwoc new: note: {msg}");
     }
 
-    // 1. Copy template tree to target (skip .git, *.example.*).
-    copy_tree(&resolved.template, &resolved.target)?;
-    remove_reference_docs(&resolved.target)?;
+    // 1. Copy template tree to target (skip .git, *.example.*, reference docs).
+    copy_template(&resolved.template, &resolved.target)?;
 
     // 2. Create backend symlinks (replace any copied files first).
     let symlinks = create_symlinks(&resolved.target)?;
@@ -1041,34 +1040,55 @@ const REFERENCE_DOCS: &[&str] = &[
     "interconnect/trust.th.md",
 ];
 
-/// Drop [`REFERENCE_DOCS`] from a fresh copy of the template, but only files
-/// identical to the ones this binary ships: a file the operator changed or
-/// added in their own template always reaches the agent.
-fn remove_reference_docs(target: &Path) -> io::Result<()> {
+/// Copy the template, leaving out [`REFERENCE_DOCS`] that are identical to the
+/// ones this binary ships. They are skipped, never deleted afterwards: a copied
+/// directory symlink would lead a delete into the operator's own files.
+///
+/// A template with its own `AGENTS.md` is copied whole, because that file may
+/// tell the agent to read any of them.
+fn copy_template(template: &Path, target: &Path) -> io::Result<()> {
+    if !same_as_shipped(&template.join("AGENTS.md"), Path::new("AGENTS.md"))? {
+        return copy_tree(template, target);
+    }
+    copy_tree_except(template, target, &|from| {
+        let Ok(rel) = from.strip_prefix(template) else {
+            return Ok(false);
+        };
+        Ok(is_reference_doc(rel) && same_as_shipped(from, rel)?)
+    })?;
     for rel in REFERENCE_DOCS {
-        if let Some(dir) = EMBEDDED_TEMPLATE.get_dir(rel) {
-            for file in dir.files() {
-                remove_if_unchanged(target, file)?;
-            }
-            // Fails when a file was kept, which is what we want.
-            let _ = fs::remove_dir(target.join(rel));
-        } else if let Some(file) = EMBEDDED_TEMPLATE.get_file(rel) {
-            remove_if_unchanged(target, file)?;
-        }
+        // Only succeeds on a real, empty directory: one left with no files.
+        let _ = fs::remove_dir(target.join(rel));
     }
     Ok(())
 }
 
-fn remove_if_unchanged(target: &Path, shipped: &include_dir::File<'_>) -> io::Result<()> {
-    let path = target.join(shipped.path());
-    if path.is_file() && fs::read(&path)? == shipped.contents() {
-        fs::remove_file(path)?;
-    }
-    Ok(())
+fn is_reference_doc(rel: &Path) -> bool {
+    REFERENCE_DOCS.iter().any(|doc| rel.starts_with(doc))
+}
+
+/// Whether `path` holds the shipped text of `rel`, ignoring CRLF against LF: a
+/// Windows checkout and the binary can differ in that alone.
+fn same_as_shipped(path: &Path, rel: &Path) -> io::Result<bool> {
+    let Some(shipped) = EMBEDDED_TEMPLATE.get_file(rel) else {
+        return Ok(false);
+    };
+    let ours = fs::read(path)?;
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).replace("\r\n", "\n");
+    Ok(ours == shipped.contents() || text(&ours) == text(shipped.contents()))
 }
 
 /// Recursive copy. Skips `.git/` and `*.example.*` to match the shell script.
 fn copy_tree(src: &Path, dst: &Path) -> io::Result<()> {
+    copy_tree_except(src, dst, &|_| Ok(false))
+}
+
+/// [`copy_tree`] without the regular files for which `skip` returns true.
+fn copy_tree_except(
+    src: &Path,
+    dst: &Path,
+    skip: &dyn Fn(&Path) -> io::Result<bool>,
+) -> io::Result<()> {
     fs::create_dir_all(dst)?;
     for entry in fs::read_dir(src)? {
         let entry = entry?;
@@ -1084,7 +1104,7 @@ fn copy_tree(src: &Path, dst: &Path) -> io::Result<()> {
         let to = dst.join(&name);
         let ft = entry.file_type()?;
         if ft.is_dir() {
-            copy_tree(&from, &to)?;
+            copy_tree_except(&from, &to, skip)?;
         } else if ft.is_symlink() {
             // Preserve symlinks rather than dereferencing them.
             #[cfg(unix)]
@@ -1098,7 +1118,7 @@ fn copy_tree(src: &Path, dst: &Path) -> io::Result<()> {
                 // On non-Unix, copy the link target's content rather than the link.
                 fs::copy(&from, &to)?;
             }
-        } else {
+        } else if !skip(&from)? {
             fs::copy(&from, &to)?;
         }
     }
@@ -1763,39 +1783,81 @@ mod tests {
         }
     }
 
+    /// A scratch copy of the repository's template, and a path for the agent.
+    fn lean_fixture(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let shipped =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../modules/agent-template");
+        let root = std::env::temp_dir().join(format!("bwoc-lean-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let template = root.join("template");
+        copy_tree(&shipped, &template).unwrap();
+        let agent = root.join("agent");
+        (root, template, agent)
+    }
+
     /// Every listed path must exist in the template (a rename would silently
     /// bring the file back), and everything AGENTS.md names must survive.
     #[test]
     fn reference_docs_are_left_out_of_new_agents() {
-        let template =
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../modules/agent-template");
-        let tmp = std::env::temp_dir().join(format!("bwoc-lean-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&tmp);
-        copy_tree(&template, &tmp).unwrap();
+        let (root, template, agent) = lean_fixture("out");
+        copy_template(&template, &agent).unwrap();
         for rel in REFERENCE_DOCS {
-            assert!(tmp.join(rel).exists(), "{rel} is not in the template");
-        }
-        remove_reference_docs(&tmp).unwrap();
-        for rel in REFERENCE_DOCS {
-            assert!(!tmp.join(rel).exists(), "{rel} was not removed");
+            assert!(template.join(rel).exists(), "{rel} is not in the template");
+            assert!(!agent.join(rel).exists(), "{rel} was copied");
         }
         for rel in template_files_named_in_agents_md(&template) {
-            assert!(tmp.join(&rel).is_file(), "AGENTS.md needs {rel}");
+            assert!(agent.join(&rel).is_file(), "AGENTS.md needs {rel}");
         }
+        let _ = fs::remove_dir_all(&root);
+    }
 
-        // The operator's own versions and additions stay.
-        let _ = fs::remove_dir_all(&tmp);
-        copy_tree(&template, &tmp).unwrap();
+    #[test]
+    fn reference_docs_the_operator_changed_are_copied() {
+        let (root, template, agent) = lean_fixture("own");
         let own = ["README.md", "docs/th/PRD.th.md", "docs/th/TEAM.th.md"];
         for rel in own {
-            fs::write(tmp.join(rel), "ours").unwrap();
+            fs::write(template.join(rel), "ours").unwrap();
         }
-        remove_reference_docs(&tmp).unwrap();
+        // Line endings alone are not a change.
+        let crlf = template.join("docs/th/SRS.th.md");
+        let text = fs::read_to_string(&crlf).unwrap().replace("\r\n", "\n");
+        fs::write(&crlf, text.replace('\n', "\r\n")).unwrap();
+        copy_template(&template, &agent).unwrap();
         for rel in own {
-            assert_eq!(fs::read_to_string(tmp.join(rel)).unwrap(), "ours", "{rel}");
+            assert_eq!(
+                fs::read_to_string(agent.join(rel)).unwrap(),
+                "ours",
+                "{rel}"
+            );
         }
-        assert!(!tmp.join("docs/th/SRS.th.md").exists());
-        let _ = fs::remove_dir_all(&tmp);
+        assert!(!agent.join("docs/th/SRS.th.md").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn template_with_its_own_agents_md_is_copied_whole() {
+        let (root, template, agent) = lean_fixture("whole");
+        fs::write(template.join("AGENTS.md"), "Read `docs/en/HANDBOOK.en.md`.").unwrap();
+        copy_template(&template, &agent).unwrap();
+        for rel in REFERENCE_DOCS {
+            assert!(agent.join(rel).exists(), "{rel} was left out");
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Copying must not reach through a link into the operator's real files.
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_template_docs_are_not_touched() {
+        let (root, template, agent) = lean_fixture("link");
+        let real = root.join("real-docs");
+        fs::rename(template.join("docs"), &real).unwrap();
+        std::os::unix::fs::symlink(&real, template.join("docs")).unwrap();
+        copy_template(&template, &agent).unwrap();
+        assert!(real.join("en/HANDBOOK.en.md").is_file());
+        assert!(real.join("th/PRD.th.md").is_file());
+        assert!(agent.join("docs").is_symlink());
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

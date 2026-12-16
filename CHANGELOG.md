@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Changed
 
 - **The agent template's start-up files are shorter and match what the code does.** `AGENTS.md` goes from 15.2 KB to 12.2 KB: the placeholder table (which `bwoc new` turned into rows of substituted values), the incarnation checklist and the copied config block are gone. Section numbers and the specification version (3.0) are unchanged. Agents are no longer asked to write session metrics by hand: harness task runs write them, and chat, headless and other backends' sessions now leave no record. Existing agents keep their own copy.
-- **`bwoc new` no longer copies framework reference docs into each agent.** Markdown per agent goes from 387 KB in 35 files (3.17.1) to 135 KB in 15. Left out: the template's `README.md`, the Thai translations, the examples, and the specs `AGENTS.md` does not use. They stay in `modules/agent-template/`. A file you changed or added in your own template is always copied.
+- **`bwoc new` no longer copies framework reference docs into each agent.** Markdown per agent goes from 387 KB in 35 files (3.17.1) to 135 KB in 15. Left out: the template's `README.md`, the Thai translations, the examples, and the specs `AGENTS.md` does not use. They stay in `modules/agent-template/`. A file you changed or added in your own template is always copied, and a template with its own `AGENTS.md` is copied whole.
 - **`bwoc init` writes shorter READMEs** (2.8 KB to 0.7 KB in total), and their guide link now works outside the framework repository.
 
 ### Fixed
