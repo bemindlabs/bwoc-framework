@@ -81,7 +81,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use bwoc_core::team::Team;
 use bwoc_core::workspace::AgentsRegistry;
 
 // ---------------------------------------------------------------------------
@@ -821,16 +820,7 @@ fn canonicalize(name: &str) -> String {
 
 /// Load a team's members (canonicalized) for use as decision participants.
 fn team_participants(workspace: &Path, team_id: &str) -> Result<Vec<String>, String> {
-    let path = workspace
-        .join(".bwoc/teams")
-        .join(format!("{team_id}.toml"));
-    let body = std::fs::read_to_string(&path).map_err(|_| {
-        format!(
-            "no team '{team_id}' in workspace (expected {})",
-            path.display()
-        )
-    })?;
-    let team = Team::from_toml(&body).map_err(|e| format!("team '{team_id}' is malformed: {e}"))?;
+    let team = crate::sangha::load_team(workspace, team_id)?;
     Ok(team.members.iter().map(|m| canonicalize(m)).collect())
 }
 
@@ -1690,6 +1680,19 @@ mod tests {
         let mut full = vec!["bwoc-council-test"];
         full.extend_from_slice(args);
         TestCli::try_parse_from(full).map(|c| c.cmd)
+    }
+
+    #[test]
+    fn team_participants_refuses_ids_that_escape_the_teams_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        let team = bwoc_core::team::Team::new("core", vec!["a".to_string()]);
+        let team = team.to_toml().unwrap();
+        std::fs::create_dir_all(dir.path().join(".bwoc/teams")).unwrap();
+        std::fs::write(dir.path().join("outside.toml"), &team).unwrap();
+        std::fs::write(dir.path().join(".bwoc/teams/core.toml"), &team).unwrap();
+        let err = team_participants(dir.path(), "../../outside").unwrap_err();
+        assert!(err.contains("invalid team id"), "{err}");
+        assert_eq!(team_participants(dir.path(), "core").unwrap(), ["agent-a"]);
     }
 
     // --- arg parsing -------------------------------------------------------

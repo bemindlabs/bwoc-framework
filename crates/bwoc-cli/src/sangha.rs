@@ -151,14 +151,19 @@ fn is_single_segment(id: &str) -> bool {
     ) && !id.contains(['/', '\\'])
 }
 
-pub(crate) fn load_team(workspace: &Path, team_id: &str) -> Result<Team, String> {
-    // The id becomes a path segment under `.bwoc/teams/` (and the chat /
-    // tasks paths beside it); an absolute or `..` id would escape it.
-    if !is_single_segment(team_id) {
-        return Err(format!(
-            "invalid team id {team_id:?} — must be a single name (no path separators or `..`)"
-        ));
+/// The id becomes a path segment under `.bwoc/teams/` (and the chat / tasks
+/// paths beside it); an absolute or `..` id would escape it.
+fn check_team_id(team_id: &str) -> Result<(), String> {
+    if is_single_segment(team_id) {
+        return Ok(());
     }
+    Err(format!(
+        "invalid team id {team_id:?} — must be a single name (no path separators or `..`)"
+    ))
+}
+
+pub(crate) fn load_team(workspace: &Path, team_id: &str) -> Result<Team, String> {
+    check_team_id(team_id)?;
     let path = team_toml_path(workspace, team_id);
     let body = fs::read_to_string(&path).map_err(|_| {
         format!(
@@ -201,6 +206,10 @@ pub fn run_team_create(
         eprintln!("bwoc team create: no workspace found. Pass --workspace or run `bwoc init`.");
         return 2;
     };
+    if let Err(e) = check_team_id(&id) {
+        eprintln!("bwoc team create: {e}");
+        return 2;
+    }
     let path = team_toml_path(&ws, &id);
     if path.exists() {
         eprintln!(
@@ -308,6 +317,10 @@ pub fn run_team_retire(workspace: Option<PathBuf>, id: String, yes: bool, json: 
         eprintln!("bwoc team retire: no workspace found. Pass --workspace or run `bwoc init`.");
         return 2;
     };
+    if let Err(e) = check_team_id(&id) {
+        eprintln!("bwoc team retire: {e}");
+        return 2;
+    }
     let toml_path = team_toml_path(&ws, &id);
     if !toml_path.exists() {
         eprintln!("bwoc team retire: no team '{id}' in workspace");
@@ -963,6 +976,40 @@ mod tests {
             assert!(err.contains("invalid team id"), "{bad:?}: {err}");
         }
         assert!(is_single_segment("core-team"));
+    }
+
+    #[test]
+    fn team_create_and_retire_stay_inside_the_teams_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path().join("ws");
+        fs::create_dir_all(teams_dir(&ws)).unwrap();
+        // `retire` deletes both `<id>.toml` and the `<id>/` directory.
+        let victim = dir.path().join("victim");
+        fs::create_dir(&victim).unwrap();
+        fs::write(victim.join("file.txt"), "keep").unwrap();
+        fs::write(dir.path().join("victim.toml"), "keep").unwrap();
+
+        let abs = dir.path().join("made").display().to_string();
+        for bad in ["../../../made", "a/b", "..", "", abs.as_str()] {
+            let code = run_team_create(Some(ws.clone()), bad.into(), vec!["a".into()], false);
+            assert_eq!(code, 2, "create {bad:?}");
+        }
+        assert!(!dir.path().join("made.toml").exists());
+        let abs = victim.display().to_string();
+        for bad in ["../../../victim", abs.as_str()] {
+            let code = run_team_retire(Some(ws.clone()), bad.into(), true, false);
+            assert_eq!(code, 2, "retire {bad:?}");
+        }
+        assert!(victim.join("file.txt").is_file());
+        assert!(dir.path().join("victim.toml").is_file());
+
+        let core = || "core".to_string();
+        assert_eq!(
+            run_team_create(Some(ws.clone()), core(), vec!["a".into()], false),
+            0
+        );
+        assert_eq!(run_team_retire(Some(ws.clone()), core(), true, false), 0);
+        assert!(!team_toml_path(&ws, "core").exists());
     }
 
     /// Write a hook script from a child process, never from this one: a

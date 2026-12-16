@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Security
+
+- **`bwoc team create` and `bwoc team retire` refuse a team id that is a path.** An id such as `../../x` let `create` write a `.toml` file outside the workspace, and let `retire` delete an existing `x.toml` and the directory `x` beside it. `bwoc council propose --team` had the same gap when reading.
+- **`bwoc run` no longer passes a task to the backend as an option.** For Claude, a task such as `--version` was read as a flag; it now follows `--`. For Droid, whose docs do not mention `--`, a task that starts with `-` is refused.
+
 ## [v2026.10.14-1] — 2026-10-14 — 3.17.1
 
 **Fixes from a review of 531 old review comments.** Path checks for `peer learn`, `doc view`, team ids and custom doc kinds; harness budget, streaming and process-cleanup fixes; Windows guardrail and session-marker fixes. No behaviour changes beyond the fixes listed.
