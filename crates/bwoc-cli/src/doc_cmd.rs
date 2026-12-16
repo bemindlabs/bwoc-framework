@@ -8,8 +8,8 @@
 //! # Retro metrics-prefill (Feature B — TODO #10)
 //!
 //! When `bwoc doc new retrospectives` scaffolds a retrospective, `cmd_new` best-effort reads
-//! `session-metrics.jsonl` from `metrics/` and/or `agents/*/metrics/` under the
-//! workspace root and injects a summary into the `## Metrics` table.  Absent or
+//! `session-metrics.jsonl` from the workspace root and `agents/*/` (where the
+//! harness writes it) and from a `metrics/` folder in either, and injects a summary into the `## Metrics` table.  Absent or
 //! unparseable JSONL leaves the placeholder row unchanged — it never fails the
 //! scaffold.
 
@@ -200,8 +200,7 @@ fn cmd_view(kind: DocKind, name: String, root: &Path) -> i32 {
 /// Summarise all `session-metrics.jsonl` files found under `workspace_root`
 /// and inject the totals into the `## Metrics` table in the retro template.
 ///
-/// Searches `<root>/metrics/session-metrics.jsonl` and
-/// `<root>/agents/*/metrics/session-metrics.jsonl`.
+/// See [`collect_metrics_files`] for the locations searched.
 ///
 /// Never panics / never returns an error — on any failure, the original
 /// `body` is returned unchanged.
@@ -284,27 +283,25 @@ fn replace_metric_cell(body: String, label: &str, value: &str) -> String {
 }
 
 /// Collect candidate `session-metrics.jsonl` paths under the workspace root.
+///
+/// The harness appends to `<workdir>/session-metrics.jsonl`, and its workdir is
+/// the workspace root or an agent's folder. Records written by hand under the
+/// older template text live in a `metrics/` folder in either place.
 fn collect_metrics_files(root: &Path) -> Vec<PathBuf> {
-    let mut paths = Vec::new();
-
-    // 1. <workspace>/metrics/session-metrics.jsonl
-    let p = root.join("metrics/session-metrics.jsonl");
-    if p.is_file() {
-        paths.push(p);
+    let mut bases = vec![root.to_path_buf()];
+    if let Ok(entries) = fs::read_dir(root.join("agents")) {
+        bases.extend(entries.flatten().map(|e| e.path()));
     }
-
-    // 2. <workspace>/agents/*/metrics/session-metrics.jsonl
-    let agents_dir = root.join("agents");
-    if let Ok(entries) = fs::read_dir(&agents_dir) {
-        for entry in entries.flatten() {
-            let candidate = entry.path().join("metrics/session-metrics.jsonl");
-            if candidate.is_file() {
-                paths.push(candidate);
-            }
-        }
-    }
-
-    paths
+    bases
+        .iter()
+        .flat_map(|base| {
+            [
+                base.join("session-metrics.jsonl"),
+                base.join("metrics/session-metrics.jsonl"),
+            ]
+        })
+        .filter(|p| p.is_file())
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -844,6 +841,28 @@ mod tests {
             content.contains("| tasks_attempted | 1 |"),
             "expected prefill from agents/ subdir in:\n{content}"
         );
+    }
+
+    #[test]
+    fn metrics_files_found_where_the_harness_writes_them() {
+        let dir = tmp();
+        let root = dir.path();
+        let expected = [
+            "session-metrics.jsonl",
+            "metrics/session-metrics.jsonl",
+            "agents/agent-oracle/session-metrics.jsonl",
+            "agents/agent-oracle/metrics/session-metrics.jsonl",
+        ];
+        for rel in expected {
+            let p = root.join(rel);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, "{}\n").unwrap();
+        }
+        let mut found = collect_metrics_files(root);
+        let mut want: Vec<_> = expected.iter().map(|rel| root.join(rel)).collect();
+        found.sort();
+        want.sort();
+        assert_eq!(found, want);
     }
 
     #[test]

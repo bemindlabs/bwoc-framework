@@ -8,12 +8,13 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Changed
 
-- **The agent template's start-up files are shorter and match what the code does.** `AGENTS.md` goes from 15.2 KB to 11.8 KB: the placeholder table (which `bwoc new` turned into rows of substituted values), the incarnation checklist and the copied config block are gone. Section numbers and the specification version (3.0) are unchanged. Agents are no longer asked to write session metrics by hand; the harness does it. Existing agents keep their own copy.
+- **The agent template's start-up files are shorter and match what the code does.** `AGENTS.md` goes from 15.2 KB to 12.2 KB: the placeholder table (which `bwoc new` turned into rows of substituted values), the incarnation checklist and the copied config block are gone. Section numbers and the specification version (3.0) are unchanged. Agents are no longer asked to write session metrics by hand: harness task runs write them, and chat, headless and other backends' sessions now leave no record. Existing agents keep their own copy.
 
 ### Fixed
 
 - **New agents no longer get a blank scope.** Without `--scope` / `--out-of-scope`, `bwoc new` now writes that the scope is not declared and that the agent should ask.
-- **Template claims that were wrong:** `persona/` and `mindsets/` are loaded (condensed) in harness chat and headless sessions; the threat-model path existed under another name; session metrics go to `session-metrics.jsonl` in the working directory; not every backend blocks `rm -rf` of the repository root.
+- **Template claims that were wrong:** `persona/` and `mindsets/` are loaded (condensed) in harness chat and headless sessions; the threat-model path existed under another name; harness task runs write `session-metrics.jsonl` in the working directory; not every backend blocks `rm -rf` of the repository root.
+- **`bwoc doc new retrospectives` now finds the metrics the harness writes.** It read only `metrics/` folders, while the harness writes `session-metrics.jsonl` directly in its working directory (the workspace root or an agent's folder).
 
 ## [v2026.10.14-1] — 2026-10-14 — 3.17.1
 
