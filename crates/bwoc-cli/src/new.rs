@@ -84,8 +84,6 @@ struct Resolved {
     name: String,
     target: PathBuf,
     template: PathBuf,
-    /// The framework's own template, not one the operator named.
-    framework_template: bool,
     backend: Backend,
     role: String,
     primary_model: String,
@@ -220,9 +218,7 @@ pub fn incarnate(
 
     // 1. Copy template tree to target (skip .git, *.example.*).
     copy_tree(&resolved.template, &resolved.target)?;
-    if resolved.framework_template {
-        remove_reference_docs(&resolved.target)?;
-    }
+    remove_reference_docs(&resolved.target)?;
 
     // 2. Create backend symlinks (replace any copied files first).
     let symlinks = create_symlinks(&resolved.target)?;
@@ -332,19 +328,19 @@ fn validate_name(name: &str) -> Result<(), NewError> {
     Ok(())
 }
 
-fn resolve_template(explicit: Option<&Path>) -> Result<(PathBuf, bool), NewError> {
+fn resolve_template(explicit: Option<&Path>) -> Result<PathBuf, NewError> {
     // 1. Explicit --template flag wins.
     if let Some(p) = explicit {
         if !p.is_dir() {
             return Err(NewError::TemplateNotFound);
         }
-        return Ok((p.to_path_buf(), false));
+        return Ok(p.to_path_buf());
     }
     // 2. `BWOC_TEMPLATE` env var (advanced user override).
     if let Some(env) = std::env::var_os("BWOC_TEMPLATE") {
         let p = PathBuf::from(env);
         if p.is_dir() && p.join("AGENTS.md").is_file() {
-            return Ok((p, false));
+            return Ok(p);
         }
     }
     // 3. Ancestor walk for `modules/agent-template/` (framework-developer path).
@@ -353,7 +349,7 @@ fn resolve_template(explicit: Option<&Path>) -> Result<(PathBuf, bool), NewError
         loop {
             let candidate = cur.join("modules/agent-template");
             if candidate.is_dir() && candidate.join("AGENTS.md").is_file() {
-                return Ok((candidate, true));
+                return Ok(candidate);
             }
             if !cur.pop() {
                 break;
@@ -364,7 +360,7 @@ fn resolve_template(explicit: Option<&Path>) -> Result<(PathBuf, bool), NewError
     if let Some(home) = std::env::var_os("HOME") {
         let cached = PathBuf::from(home).join(".bwoc/template");
         if cached.is_dir() && cached.join("AGENTS.md").is_file() {
-            return Ok((cached, true));
+            return Ok(cached);
         }
     }
     // 5. Final fallback: extract the embedded template to a pid-tagged tmp dir.
@@ -379,7 +375,7 @@ fn resolve_template(explicit: Option<&Path>) -> Result<(PathBuf, bool), NewError
             "failed to extract embedded template: {e}"
         )))
     })?;
-    Ok((tmp, true))
+    Ok(tmp)
 }
 
 /// Resolve the workspace the new agent should land in, following the standard
@@ -580,7 +576,7 @@ fn resolve(
         apply_project_defaults(&mut args, &project)?;
     }
 
-    let (template, framework_template) = resolve_template(args.template.as_deref())?;
+    let template = resolve_template(args.template.as_deref())?;
     let target = args.target.clone().unwrap_or_else(|| {
         let ws = resolve_target_workspace(args.workspace.as_deref());
         default_target(&template, &args.name, ws.as_deref())
@@ -720,7 +716,6 @@ fn resolve(
         name: args.name,
         target,
         template,
-        framework_template,
         backend: args.backend,
         role,
         primary_model,
@@ -1046,16 +1041,28 @@ const REFERENCE_DOCS: &[&str] = &[
     "interconnect/trust.th.md",
 ];
 
-/// Drop [`REFERENCE_DOCS`] from a fresh copy of the framework's template. A
-/// template the operator named is copied whole: its files are their choice.
+/// Drop [`REFERENCE_DOCS`] from a fresh copy of the template, but only files
+/// identical to the ones this binary ships: a file the operator changed or
+/// added in their own template always reaches the agent.
 fn remove_reference_docs(target: &Path) -> io::Result<()> {
     for rel in REFERENCE_DOCS {
-        let path = target.join(rel);
-        if path.is_dir() {
-            fs::remove_dir_all(path)?;
-        } else if path.is_file() {
-            fs::remove_file(path)?;
+        if let Some(dir) = EMBEDDED_TEMPLATE.get_dir(rel) {
+            for file in dir.files() {
+                remove_if_unchanged(target, file)?;
+            }
+            // Fails when a file was kept, which is what we want.
+            let _ = fs::remove_dir(target.join(rel));
+        } else if let Some(file) = EMBEDDED_TEMPLATE.get_file(rel) {
+            remove_if_unchanged(target, file)?;
         }
+    }
+    Ok(())
+}
+
+fn remove_if_unchanged(target: &Path, shipped: &include_dir::File<'_>) -> io::Result<()> {
+    let path = target.join(shipped.path());
+    if path.is_file() && fs::read(&path)? == shipped.contents() {
+        fs::remove_file(path)?;
     }
     Ok(())
 }
@@ -1583,7 +1590,6 @@ mod tests {
             name: "demo".to_string(),
             target: PathBuf::from("/tmp/demo"),
             template: PathBuf::from("/template"),
-            framework_template: true,
             backend: Backend::Claude,
             role: "tester".to_string(),
             primary_model: "model-x".to_string(),
@@ -1776,6 +1782,19 @@ mod tests {
         for rel in template_files_named_in_agents_md(&template) {
             assert!(tmp.join(&rel).is_file(), "AGENTS.md needs {rel}");
         }
+
+        // The operator's own versions and additions stay.
+        let _ = fs::remove_dir_all(&tmp);
+        copy_tree(&template, &tmp).unwrap();
+        let own = ["README.md", "docs/th/PRD.th.md", "docs/th/TEAM.th.md"];
+        for rel in own {
+            fs::write(tmp.join(rel), "ours").unwrap();
+        }
+        remove_reference_docs(&tmp).unwrap();
+        for rel in own {
+            assert_eq!(fs::read_to_string(tmp.join(rel)).unwrap(), "ours", "{rel}");
+        }
+        assert!(!tmp.join("docs/th/SRS.th.md").exists());
         let _ = fs::remove_dir_all(&tmp);
     }
 

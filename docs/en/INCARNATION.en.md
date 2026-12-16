@@ -39,7 +39,7 @@ bwoc new <agent-name>
 
 `bwoc new` copies the template (auto-detected `modules/agent-template/`, else the copy embedded in the binary), writes the resolved `config.manifest.json`, substitutes manifest fields into `AGENTS.md` and `persona/README.md`, creates the backend symlinks (`CLAUDE.md`, `AGY.md`, `CODEX.md`, `KIMI.md`, `OLLAMA.md`, … → `AGENTS.md`), registers the agent in `.bwoc/agents.toml` when a workspace resolves, and prints next steps. It does not run `git init` or commit.
 
-Files that document the framework are not copied: the template's `README.md`, the Thai translations, the examples, and the specs `AGENTS.md` does not use. Read them in [`modules/agent-template/`](../../modules/agent-template/). A template you name with `--template` or `BWOC_TEMPLATE` is copied whole, except `.git` and `*.example.*`.
+Files that document the framework are not copied: the template's `README.md`, the Thai translations, the examples, and the specs `AGENTS.md` does not use. Read them in [`modules/agent-template/`](../../modules/agent-template/). If you keep your own template, every file you changed or added is copied, except `.git` and `*.example.*`.
 
 ---
 
