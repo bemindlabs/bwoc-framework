@@ -525,8 +525,8 @@ pub fn build_command(
                     args.push(effort);
                 }
             }
-            // `-p` last with the task as its value, so a task beginning with `-`
-            // is consumed as the prompt rather than parsed as a flag.
+            // `-p` last with the task as its value. Grok 1.0.50 answers a task
+            // beginning with `-` with a usage error; it does not act on it.
             args.push("-p".to_string());
             args.push(task.to_string());
             Ok(("grok".to_string(), args))

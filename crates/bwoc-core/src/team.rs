@@ -43,6 +43,19 @@ pub struct Team {
     pub created_at: String,
 }
 
+/// `true` iff `id` is exactly one normal path component (not empty, `.`, `..`,
+/// absolute, or containing a separator), so joining it stays in the directory.
+pub fn is_path_segment(id: &str) -> bool {
+    let mut comps = std::path::Path::new(id).components();
+    let single = matches!(
+        (comps.next(), comps.next()),
+        (Some(std::path::Component::Normal(_)), None)
+    );
+    // Windows drops trailing dots and spaces: `...` would be the directory itself.
+    let trimmed = cfg!(windows) && id.ends_with(['.', ' ']);
+    single && !trimmed && !id.contains(['/', '\\'])
+}
+
 impl Team {
     pub fn new(id: impl Into<String>, members: Vec<String>) -> Self {
         Self {
@@ -53,9 +66,14 @@ impl Team {
         }
     }
 
-    /// Parse a `<team-id>.toml` document.
+    /// Parse a `<team-id>.toml` document. Callers join `id` into a path, so an
+    /// id that is not a plain name is an error.
     pub fn from_toml(s: &str) -> Result<Self, TeamError> {
-        toml::from_str(s).map_err(|e| TeamError::Parse(e.to_string()))
+        let team: Self = toml::from_str(s).map_err(|e| TeamError::Parse(e.to_string()))?;
+        if !is_path_segment(&team.id) {
+            return Err(TeamError::Parse(format!("invalid team id {:?}", team.id)));
+        }
+        Ok(team)
     }
 
     /// Serialize to a `<team-id>.toml` document.
@@ -663,6 +681,22 @@ mod tests {
         let rendered = render_tasks(&tasks).unwrap();
         let parsed = parse_tasks(&rendered).unwrap();
         assert_eq!(parsed, tasks);
+    }
+
+    #[test]
+    fn team_toml_with_a_path_for_an_id_is_refused() {
+        for bad in ["../../../x", "a/b", "/abs", "..", ""] {
+            let toml = Team::new(bad, vec!["agent-a".into()]).to_toml().unwrap();
+            assert!(Team::from_toml(&toml).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn trailing_dots_and_spaces_are_refused_only_on_windows() {
+        for id in ["...", "core.", "core "] {
+            assert_eq!(is_path_segment(id), !cfg!(windows), "{id:?}");
+        }
+        assert!(is_path_segment("core.v2"));
     }
 
     #[test]

@@ -141,20 +141,10 @@ fn lock_is_stale(path: &Path) -> bool {
 
 // --- shared loaders --------------------------------------------------------
 
-/// `true` iff `id` is exactly one normal path component (not empty, `.`, `..`,
-/// absolute, or containing a separator).
-fn is_single_segment(id: &str) -> bool {
-    let mut comps = Path::new(id).components();
-    matches!(
-        (comps.next(), comps.next()),
-        (Some(std::path::Component::Normal(_)), None)
-    ) && !id.contains(['/', '\\'])
-}
-
 /// The id becomes a path segment under `.bwoc/teams/` (and the chat / tasks
 /// paths beside it); an absolute or `..` id would escape it.
 fn check_team_id(team_id: &str) -> Result<(), String> {
-    if is_single_segment(team_id) {
+    if team::is_path_segment(team_id) {
         return Ok(());
     }
     Err(format!(
@@ -175,6 +165,7 @@ pub(crate) fn load_team(workspace: &Path, team_id: &str) -> Result<Team, String>
 }
 
 fn load_tasks(workspace: &Path, team_id: &str) -> Result<Vec<Task>, String> {
+    check_team_id(team_id)?;
     let path = tasks_jsonl_path(workspace, team_id);
     match fs::read_to_string(&path) {
         Ok(body) => team::parse_tasks(&body).map_err(|e| format!("tasks.jsonl malformed: {e}")),
@@ -975,7 +966,18 @@ mod tests {
             let err = load_team(dir.path(), bad).unwrap_err();
             assert!(err.contains("invalid team id"), "{bad:?}: {err}");
         }
-        assert!(is_single_segment("core-team"));
+        assert!(team::is_path_segment("core-team"));
+    }
+
+    #[test]
+    fn load_tasks_rejects_ids_that_escape_the_teams_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("outside")).unwrap();
+        fs::write(dir.path().join("outside/tasks.jsonl"), "").unwrap();
+        fs::create_dir_all(teams_dir(dir.path())).unwrap();
+        let err = load_tasks(dir.path(), "../../outside").unwrap_err();
+        assert!(err.contains("invalid team id"), "{err}");
+        assert!(load_tasks(dir.path(), "core").unwrap().is_empty());
     }
 
     #[test]

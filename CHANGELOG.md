@@ -8,8 +8,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Security
 
-- **`bwoc team create` and `bwoc team retire` refuse a team id that is a path.** An id such as `../../x` let `create` write a `.toml` file outside the workspace, and let `retire` delete an existing `x.toml` and the directory `x` beside it. `bwoc council propose --team` had the same gap when reading.
-- **`bwoc run` no longer passes a task to the backend as an option.** For Claude, a task such as `--version` was read as a flag; it now follows `--`. For Droid, whose docs do not mention `--`, a task that starts with `-` is refused.
+- **A team id can no longer point outside `.bwoc/teams/`.** An id such as `../../../x` let `bwoc team create` write a `.toml` file outside the workspace, and let `bwoc team retire` delete an existing `x.toml` and the directory `x` beside it. `bwoc task plan` and `bwoc council propose --team` could read there. A team file whose own `id` is a path is now treated as malformed.
+- **`bwoc council propose --id` refuses a path.** Such an id could overwrite a `.json` file outside `.bwoc/council/`.
+- **`bwoc run` no longer lets Claude read a task as an option.** A task such as `--task=--version` was taken as a flag; it now follows `--`. For Droid, whose docs do not mention `--`, a task that starts with `-` is refused.
 
 ## [v2026.10.14-1] — 2026-10-14 — 3.17.1
 

@@ -738,7 +738,18 @@ fn decision_path(workspace: &Path, id: &str) -> PathBuf {
     council_dir(workspace).join(format!("{id}.json"))
 }
 
+/// The id becomes a file name under `.bwoc/council/`.
+fn check_decision_id(id: &str) -> Result<(), String> {
+    if bwoc_core::team::is_path_segment(id) {
+        return Ok(());
+    }
+    Err(format!(
+        "invalid decision id {id:?} — must be a single name (no path separators or `..`)"
+    ))
+}
+
 fn load_decision(workspace: &Path, id: &str) -> Result<Option<Decision>, String> {
+    check_decision_id(id)?;
     let path = decision_path(workspace, id);
     match std::fs::read_to_string(&path) {
         Ok(body) => serde_json::from_str(&body)
@@ -751,6 +762,7 @@ fn load_decision(workspace: &Path, id: &str) -> Result<Option<Decision>, String>
 
 /// Atomic write: render to a sibling tmp file then rename over the target.
 fn save_decision(workspace: &Path, decision: &Decision) -> Result<(), String> {
+    check_decision_id(&decision.decision_id)?;
     let dir = council_dir(workspace);
     std::fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
     let path = decision_path(workspace, &decision.decision_id);
@@ -994,6 +1006,14 @@ fn run_propose(args: ProposeArgs) -> i32 {
     };
 
     let id = args.id.unwrap_or_else(|| next_decision_id(&root));
+    if let Err(e) = check_decision_id(&id) {
+        if args.json {
+            emit_error_json("propose", "invalid_id", &e);
+        } else {
+            eprintln!("bwoc council propose: {e}");
+        }
+        return EXIT_USAGE;
+    }
     if load_decision(&root, &id).ok().flatten().is_some() {
         let msg = format!("decision '{id}' already exists");
         if args.json {
@@ -1680,6 +1700,16 @@ mod tests {
         let mut full = vec!["bwoc-council-test"];
         full.extend_from_slice(args);
         TestCli::try_parse_from(full).map(|c| c.cmd)
+    }
+
+    #[test]
+    fn decision_ids_cannot_leave_the_council_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(council_dir(dir.path())).unwrap();
+        std::fs::write(dir.path().join("outside.json"), "{}").unwrap();
+        let err = load_decision(dir.path(), "../../outside").unwrap_err();
+        assert!(err.contains("invalid decision id"), "{err}");
+        assert!(load_decision(dir.path(), "d-1").unwrap().is_none());
     }
 
     #[test]
