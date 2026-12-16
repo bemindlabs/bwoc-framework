@@ -15,12 +15,12 @@ tags:
 ## Architecture
 
 ```
-Tier 1 (file-based, always loaded)
+Tier 1 (file-based; the index is read at session start)
   MEMORY.md              — index, ≤ 200 lines
   memories/*.md          — individual memory files
 
 Tier 2 (deep backend, optional)
-  {{deepMemoryCmd}}      — pluggable semantic search / vector store
+  deepMemoryCmd          — command in config.manifest.json, when one is set
 ```
 
 ## Memory Types
@@ -57,18 +57,6 @@ updated: 2026-05-22
 - **Cap at 200 lines** — `MEMORY.md` index. Forces quality over volume.
 - **Do not save** — code patterns (derivable from code), git history (use `git log`), anything in `AGENTS.md`.
 
-## Tier 2 Interface
+## When to Read and Write
 
-```bash
-{{deepMemoryCmd}} wake-up                     # session start — emit context
-{{deepMemoryCmd}} search "<query>"            # search past decisions
-{{deepMemoryCmd}} mine <path> --mode convos   # persist at session end
-```
-
-Tier 2 is optional. Its absence does not break the agent.
-
-## Session Lifecycle
-
-**Start:** Load `MEMORY.md` → load relevant memories → load `task-log.jsonl` → verify claims against current code
-
-**End:** Update `task-log.jsonl` → save discoveries → prune stale entries → optionally mine to Tier 2
+`AGENTS.md` has the steps: section 8.1 for session start and end, 7.2 for Tier 2. They are not repeated here, so that the two cannot drift apart.

@@ -675,7 +675,7 @@ fn resolve(
     )?;
 
     // Persona scope is optional but recommended — promptable on TTY.
-    // Empty input leaves `{{scopeDescription}}` raw for manual edit later.
+    // Empty input is written as "not declared", for manual edit later.
     let scope_description = resolve_optional_text(
         args.scope,
         "scope",
@@ -1147,6 +1147,17 @@ fn build_manifest(r: &Resolved) -> Manifest {
     }
 }
 
+/// Written into the agent's instructions when no scope was given. A blank line
+/// would read as "no limits"; this tells the agent what to do instead.
+const SCOPE_NOT_DECLARED: &str =
+    "not declared; stay within the role above and ask before going further";
+const OUT_OF_SCOPE_NOT_DECLARED: &str =
+    "not declared; ask the operator when a request does not clearly fit the role";
+
+fn declared_or<'a>(value: Option<&'a str>, fallback: &'a str) -> &'a str {
+    value.filter(|s| !s.trim().is_empty()).unwrap_or(fallback)
+}
+
 /// Substitute every manifest-backed placeholder in the freshly-cloned
 /// agent's AGENTS.md and persona/README.md. After this runs, the only
 /// `{{...}}` patterns remaining must be `{{taskId}}` (runtime) so that
@@ -1157,13 +1168,14 @@ fn build_manifest(r: &Resolved) -> Manifest {
 /// - `{{deepMemoryCmd}}`  → `# (Tier 2 not configured)` when not provided
 /// - `{{worktreeBase}}`   → `/tmp` when not provided
 /// - `{{primaryCapability}}` → `role` value when not provided
+/// - `{{scopeDescription}}`, `{{outOfScope}}` → a "not declared" line
 /// - `{{moduleName}}`     → `<module>` (shows it is a per-task fill-in, not an
 ///   incarnation constant; angle brackets signal an example)
 /// - `{{maxConcurrentTasks}}` → `3` (the spec default from config.manifest.json)
 fn substitute_all_placeholders(target: &Path, r: &Resolved) -> Result<(), NewError> {
     let agent_id = format!("agent-{}", r.name);
-    let scope = r.scope_description.as_deref().unwrap_or("");
-    let out_of_scope = r.out_of_scope.as_deref().unwrap_or("");
+    let scope = declared_or(r.scope_description.as_deref(), SCOPE_NOT_DECLARED);
+    let out_of_scope = declared_or(r.out_of_scope.as_deref(), OUT_OF_SCOPE_NOT_DECLARED);
     let primary_capability = r
         .primary_capability
         .as_deref()
@@ -1659,6 +1671,42 @@ mod tests {
             }
             Ok(_) => panic!("expected MissingFields(role, model), got Ok"),
             Err(e) => panic!("expected MissingFields(role, model), got {e:?}"),
+        }
+    }
+
+    #[test]
+    fn undeclared_scope_is_stated_not_blank() {
+        for blank in [None, Some(""), Some("  ")] {
+            assert_eq!(declared_or(blank, SCOPE_NOT_DECLARED), SCOPE_NOT_DECLARED);
+        }
+        assert_eq!(
+            declared_or(Some("docs only"), SCOPE_NOT_DECLARED),
+            "docs only"
+        );
+    }
+
+    /// AGENTS.md is loaded on every session, so a file it names must exist in
+    /// the template, or be one the agent creates itself.
+    #[test]
+    fn template_agents_md_names_only_files_that_exist() {
+        let template =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../modules/agent-template");
+        let text = fs::read_to_string(template.join("AGENTS.md")).expect("template AGENTS.md");
+        let created_by_agent = ["MEMORY.md", "task-log.jsonl", "session-metrics.jsonl"];
+        let named: Vec<&str> = text
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .filter(|s| !s.contains([' ', '<', '{', '\n']))
+            .filter(|s| [".md", ".json", ".jsonl"].iter().any(|e| s.ends_with(e)))
+            .filter(|s| !created_by_agent.contains(s) && *s != "SPEC.md")
+            .collect();
+        assert!(named.len() >= 5, "path scan found too little: {named:?}");
+        for rel in named {
+            assert!(
+                template.join(rel).is_file(),
+                "AGENTS.md names missing {rel}"
+            );
         }
     }
 

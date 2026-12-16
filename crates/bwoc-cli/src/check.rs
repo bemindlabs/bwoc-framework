@@ -62,8 +62,8 @@ const REQUIRED_PLACEHOLDERS: &[&str] = &[
 ];
 
 /// Placeholders that legitimately stay literal in AGENTS.md *after*
-/// incarnation. Per `interconnect/trust.md`-adjacent §Appendix A of
-/// AGENTS.md, `{{taskId}}` is resolved by the agent at task-assignment
+/// incarnation. Per the placeholder table in the template's
+/// `conventions.md`, `{{taskId}}` is resolved by the agent at task-assignment
 /// time, not at incarnation — so finding it in an incarnated doc is
 /// expected, not a violation. All other placeholders must be substituted.
 const RUNTIME_PLACEHOLDERS: &[&str] = &["{{taskId}}"];
