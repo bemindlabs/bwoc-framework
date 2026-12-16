@@ -39,6 +39,8 @@ bwoc new <agent-name>
 
 `bwoc new` copies the template (auto-detected `modules/agent-template/`, else the copy embedded in the binary), writes the resolved `config.manifest.json`, substitutes manifest fields into `AGENTS.md` and `persona/README.md`, creates the backend symlinks (`CLAUDE.md`, `AGY.md`, `CODEX.md`, `KIMI.md`, `OLLAMA.md`, … → `AGENTS.md`), registers the agent in `.bwoc/agents.toml` when a workspace resolves, and prints next steps. It does not run `git init` or commit.
 
+Files that document the framework are not copied: the template's `README.md`, the Thai translations, the examples, and the specs `AGENTS.md` does not use. Read them in [`modules/agent-template/`](../../modules/agent-template/). A template you name with `--template` or `BWOC_TEMPLATE` is copied whole, except `.git` and `*.example.*`.
+
 ---
 
 ## Setting the Manifest
@@ -156,7 +158,7 @@ This is **Samānattatā** — equal treatment — enforced at the file-system le
 
 ## Bilingual / Multilingual Setup
 
-The template ships with `docs/en/` and `docs/th/` pairs. For each `docs/en/*.en.md`, there is a matching `docs/th/*.th.md`. When you edit one, edit the other.
+The template repository keeps `docs/en/` and `docs/th/` pairs; a new agent gets only the English files `AGENTS.md` uses. In the template, for each `docs/en/*.en.md`, keep a matching `docs/th/*.th.md`. When you edit one, edit the other.
 
 To add a third language (e.g. Japanese, ISO 639-1 `ja`):
 

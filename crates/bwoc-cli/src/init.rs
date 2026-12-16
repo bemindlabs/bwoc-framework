@@ -331,112 +331,38 @@ const WORKSPACE_EXTRAS: &[(&str, &str)] = &[
 
 const AGENTS_README: &str = "# agents/
 
-Incarnated BWOC agents live here. Each subdirectory is one agent with
-its own `AGENTS.md`, `config.manifest.json`, backend symlinks
-(`CLAUDE.md` / `AGY.md` / `CODEX.md` / `KIMI.md` → `AGENTS.md`),
-and slot dirs (`persona/`, `memories/`, `mindsets/`, `skills/`,
-`interconnect/`).
+One folder per agent. Create agents with `bwoc new <name>` and list them
+with `bwoc list`.
 
-## Commands
-
-- `bwoc new <name>`       — incarnate a new agent here
-- `bwoc list`             — see what's registered
-- `bwoc check <name>`     — audit backend neutrality
-- `bwoc retire <name>`    — remove an agent (registry + files)
-
-See [`docs/en/INCARNATION.en.md`](../docs/en/INCARNATION.en.md) for
-the full walkthrough.
+Guide: <https://github.com/bemindlabs/BWOC-Framework/blob/main/docs/en/INCARNATION.en.md>
 ";
 
 const AGENTS_README_SINGLE: &str = "# agents/ (single-agent workspace)
 
-This workspace was initialized with `--single-agent`: it holds a single
-incarnated BWOC agent rather than the multi-agent fleet. The directory
-layout is identical — one subdirectory with the agent's `AGENTS.md`,
-`config.manifest.json`, backend symlinks (`CLAUDE.md` / `AGY.md` /
-`CODEX.md` / `KIMI.md` → `AGENTS.md`), and slot dirs (`persona/`,
-`memories/`, `mindsets/`, `skills/`, `interconnect/`).
+Holds one agent. Create it with `bwoc new <name>` and check it with
+`bwoc status <name>`. You can add more agents later.
 
-## Commands
-
-- `bwoc new <name>`       — incarnate the agent here
-- `bwoc status <name>`    — health + identity snapshot for the one agent
-- `bwoc check <name>`     — audit backend neutrality
-- `bwoc retire <name>`    — remove the agent (registry + files)
-
-You can grow into a fleet at any time — `bwoc new` a second agent and the
-multi-agent commands (`bwoc list`, `bwoc fleet`) apply unchanged.
-
-See [`docs/en/INCARNATION.en.md`](../docs/en/INCARNATION.en.md) for
-the full walkthrough.
+Guide: <https://github.com/bemindlabs/BWOC-Framework/blob/main/docs/en/INCARNATION.en.md>
 ";
 
 const PROJECTS_README: &str = "# projects/
 
-Your work — apps, repos, libraries the BWOC agents help you build.
-
-This directory is yours. The framework doesn't enforce structure
-here; populate it however your project conventions require (one
-project per sub-directory is the obvious pattern).
-
-Agents access projects via their `worktreeBase` setting or by being
-spawned from a project directory: `bwoc spawn --path <project-dir>`.
+Your apps and repos, one per folder. The framework sets no structure here.
 ";
 
 const MEMORY_README: &str = "# .bwoc/memory/
 
-Workspace-level memory — knowledge shared across all agents in this
-workspace. Per the WORKSPACE.en.md spec §\"Central Memory\".
+Knowledge every agent in this workspace shares: conventions, glossary,
+recipes, common traps. Plain Markdown, kebab-case file names.
 
-## Scope hierarchy
-
-Memory in BWOC is layered:
-
-1. **Per-agent**       — `agents/<name>/memories/` (one agent's recall)
-2. **Per-workspace**   — `.bwoc/memory/` ← *this directory*
-3. **Per-user**        — `~/.bwoc/memory/` (cross-workspace personal)
-4. **Tier 2 backend**  — pluggable (vector store, etc.) — Phase 2+
-
-Files in this directory are accessible by any agent in the workspace
-and should encode shared context — coding standards, project glossary,
-deployment recipes, common gotchas.
-
-## Naming convention
-
-Plain Markdown files. Use kebab-case filenames per
-[`docs/en/NAMING.en.md`](../../docs/en/NAMING.en.md) categories 5–7
-(slot-level READMEs, reference docs).
-
-## What goes here
-
-- Cross-agent conventions (\"all agents in this workspace use 2-space indent\")
-- Shared glossary terms
-- Deployment recipes, release procedures
-- Cross-cutting gotchas surfaced by one agent that others should know
-
-## What does NOT go here
-
-- Per-agent specific knowledge → use `agents/<name>/memories/` instead
-- Personal preferences → use `~/.bwoc/memory/` instead
-- Secrets → never commit
+- One agent's own knowledge goes in `agents/<name>/memories/`.
+- Your personal preferences go in `~/.bwoc/memory/`.
+- Never store secrets here.
 ";
 
 const NOTES_README: &str = "# notes/
 
-Implementation notes, decisions, and design logs.
-
-## Naming convention
-
-Files follow `YYYY-MM-DD_<title>.md` per
-[`docs/en/NAMING.en.md`](../docs/en/NAMING.en.md) category 10.
-Example: `2026-05-22_workspace-design.md`.
-
-## What goes here
-
-Development-oriented context — what changed, *why*, decisions made,
-alternatives considered, bugs surfaced and fixed. Distinct from
-`CHANGELOG.md` (release-oriented) and per-agent `memories/`
-(scoped to one agent's perspective).
+What changed and why, one file per topic: `YYYY-MM-DD_<title>.md`.
 ";
 
 fn workspace_name(root: &Path) -> String {

@@ -84,6 +84,8 @@ struct Resolved {
     name: String,
     target: PathBuf,
     template: PathBuf,
+    /// The framework's own template, not one the operator named.
+    framework_template: bool,
     backend: Backend,
     role: String,
     primary_model: String,
@@ -218,6 +220,9 @@ pub fn incarnate(
 
     // 1. Copy template tree to target (skip .git, *.example.*).
     copy_tree(&resolved.template, &resolved.target)?;
+    if resolved.framework_template {
+        remove_reference_docs(&resolved.target)?;
+    }
 
     // 2. Create backend symlinks (replace any copied files first).
     let symlinks = create_symlinks(&resolved.target)?;
@@ -327,19 +332,19 @@ fn validate_name(name: &str) -> Result<(), NewError> {
     Ok(())
 }
 
-fn resolve_template(explicit: Option<&Path>) -> Result<PathBuf, NewError> {
+fn resolve_template(explicit: Option<&Path>) -> Result<(PathBuf, bool), NewError> {
     // 1. Explicit --template flag wins.
     if let Some(p) = explicit {
         if !p.is_dir() {
             return Err(NewError::TemplateNotFound);
         }
-        return Ok(p.to_path_buf());
+        return Ok((p.to_path_buf(), false));
     }
     // 2. `BWOC_TEMPLATE` env var (advanced user override).
     if let Some(env) = std::env::var_os("BWOC_TEMPLATE") {
         let p = PathBuf::from(env);
         if p.is_dir() && p.join("AGENTS.md").is_file() {
-            return Ok(p);
+            return Ok((p, false));
         }
     }
     // 3. Ancestor walk for `modules/agent-template/` (framework-developer path).
@@ -348,7 +353,7 @@ fn resolve_template(explicit: Option<&Path>) -> Result<PathBuf, NewError> {
         loop {
             let candidate = cur.join("modules/agent-template");
             if candidate.is_dir() && candidate.join("AGENTS.md").is_file() {
-                return Ok(candidate);
+                return Ok((candidate, true));
             }
             if !cur.pop() {
                 break;
@@ -359,7 +364,7 @@ fn resolve_template(explicit: Option<&Path>) -> Result<PathBuf, NewError> {
     if let Some(home) = std::env::var_os("HOME") {
         let cached = PathBuf::from(home).join(".bwoc/template");
         if cached.is_dir() && cached.join("AGENTS.md").is_file() {
-            return Ok(cached);
+            return Ok((cached, true));
         }
     }
     // 5. Final fallback: extract the embedded template to a pid-tagged tmp dir.
@@ -374,7 +379,7 @@ fn resolve_template(explicit: Option<&Path>) -> Result<PathBuf, NewError> {
             "failed to extract embedded template: {e}"
         )))
     })?;
-    Ok(tmp)
+    Ok((tmp, true))
 }
 
 /// Resolve the workspace the new agent should land in, following the standard
@@ -575,7 +580,7 @@ fn resolve(
         apply_project_defaults(&mut args, &project)?;
     }
 
-    let template = resolve_template(args.template.as_deref())?;
+    let (template, framework_template) = resolve_template(args.template.as_deref())?;
     let target = args.target.clone().unwrap_or_else(|| {
         let ws = resolve_target_workspace(args.workspace.as_deref());
         default_target(&template, &args.name, ws.as_deref())
@@ -715,6 +720,7 @@ fn resolve(
         name: args.name,
         target,
         template,
+        framework_template,
         backend: args.backend,
         role,
         primary_model,
@@ -1018,6 +1024,40 @@ fn read_descriptions(template: &Path) -> Result<HashMap<String, String>, NewErro
         }
     }
     Ok(out)
+}
+
+/// Template files that document the framework rather than instruct the agent.
+/// They stay in the framework repository; copying them put about 250 KB of
+/// text an agent never needs into every agent folder.
+const REFERENCE_DOCS: &[&str] = &[
+    "README.md",
+    "docs/th",
+    "docs/en/HANDBOOK.en.md",
+    "docs/en/OVERVIEW.en.md",
+    "docs/en/PRD.en.md",
+    "docs/en/SELF-IMPROVEMENT.en.md",
+    "docs/persona-example.bad.md",
+    "docs/persona-example.good.md",
+    "docs/project-example.md",
+    "docs/reference-example.md",
+    "interconnect/messaging.th.md",
+    "interconnect/routing.th.md",
+    "interconnect/sangha.th.md",
+    "interconnect/trust.th.md",
+];
+
+/// Drop [`REFERENCE_DOCS`] from a fresh copy of the framework's template. A
+/// template the operator named is copied whole: its files are their choice.
+fn remove_reference_docs(target: &Path) -> io::Result<()> {
+    for rel in REFERENCE_DOCS {
+        let path = target.join(rel);
+        if path.is_dir() {
+            fs::remove_dir_all(path)?;
+        } else if path.is_file() {
+            fs::remove_file(path)?;
+        }
+    }
+    Ok(())
 }
 
 /// Recursive copy. Skips `.git/` and `*.example.*` to match the shell script.
@@ -1543,6 +1583,7 @@ mod tests {
             name: "demo".to_string(),
             target: PathBuf::from("/tmp/demo"),
             template: PathBuf::from("/template"),
+            framework_template: true,
             backend: Backend::Claude,
             role: "tester".to_string(),
             primary_model: "model-x".to_string(),
@@ -1685,29 +1726,57 @@ mod tests {
         );
     }
 
-    /// AGENTS.md is loaded on every session, so a file it names must exist in
-    /// the template, or be one the agent creates itself.
-    #[test]
-    fn template_agents_md_names_only_files_that_exist() {
-        let template =
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../modules/agent-template");
+    /// Template files named in AGENTS.md, minus the ones an agent creates.
+    fn template_files_named_in_agents_md(template: &Path) -> Vec<String> {
         let text = fs::read_to_string(template.join("AGENTS.md")).expect("template AGENTS.md");
         let created_by_agent = ["MEMORY.md", "task-log.jsonl", "session-metrics.jsonl"];
-        let named: Vec<&str> = text
+        let named: Vec<String> = text
             .split('`')
             .skip(1)
             .step_by(2)
             .filter(|s| !s.contains([' ', '<', '{', '\n']))
             .filter(|s| [".md", ".json", ".jsonl"].iter().any(|e| s.ends_with(e)))
             .filter(|s| !created_by_agent.contains(s) && *s != "SPEC.md")
+            .map(str::to_string)
             .collect();
         assert!(named.len() >= 5, "path scan found too little: {named:?}");
-        for rel in named {
+        named
+    }
+
+    /// AGENTS.md is loaded on every session, so a file it names must exist in
+    /// the template, or be one the agent creates itself.
+    #[test]
+    fn template_agents_md_names_only_files_that_exist() {
+        let template =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../modules/agent-template");
+        for rel in template_files_named_in_agents_md(&template) {
             assert!(
-                template.join(rel).is_file(),
+                template.join(&rel).is_file(),
                 "AGENTS.md names missing {rel}"
             );
         }
+    }
+
+    /// Every listed path must exist in the template (a rename would silently
+    /// bring the file back), and everything AGENTS.md names must survive.
+    #[test]
+    fn reference_docs_are_left_out_of_new_agents() {
+        let template =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../modules/agent-template");
+        let tmp = std::env::temp_dir().join(format!("bwoc-lean-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        copy_tree(&template, &tmp).unwrap();
+        for rel in REFERENCE_DOCS {
+            assert!(tmp.join(rel).exists(), "{rel} is not in the template");
+        }
+        remove_reference_docs(&tmp).unwrap();
+        for rel in REFERENCE_DOCS {
+            assert!(!tmp.join(rel).exists(), "{rel} was not removed");
+        }
+        for rel in template_files_named_in_agents_md(&template) {
+            assert!(tmp.join(&rel).is_file(), "AGENTS.md needs {rel}");
+        }
+        let _ = fs::remove_dir_all(&tmp);
     }
 
     #[test]

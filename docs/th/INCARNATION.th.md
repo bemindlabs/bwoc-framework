@@ -39,6 +39,8 @@ bwoc new <agent-name>
 
 `bwoc new` copy template (auto-detect `modules/agent-template/` หรือใช้ชุดที่ embed ใน binary), เขียน `config.manifest.json` ที่ resolve แล้ว, แทนค่า field ของ manifest ลงใน `AGENTS.md` และ `persona/README.md`, สร้าง backend symlinks (`CLAUDE.md`, `AGY.md`, `CODEX.md`, `KIMI.md`, `OLLAMA.md`, … → `AGENTS.md`), register agent ใน `.bwoc/agents.toml` เมื่อ resolve workspace ได้ แล้วพิมพ์ขั้นตอนถัดไป ไม่รัน `git init` และไม่ commit
 
+ไฟล์ที่เป็นเอกสารของ framework จะไม่ถูก copy ได้แก่ `README.md` ของ template, ฉบับแปลไทย, ไฟล์ตัวอย่าง และ spec ที่ `AGENTS.md` ไม่ได้ใช้ อ่านได้ที่ [`modules/agent-template/`](../../modules/agent-template/) ส่วน template ที่ระบุเองด้วย `--template` หรือ `BWOC_TEMPLATE` จะถูก copy ทั้งหมด ยกเว้น `.git` และ `*.example.*`
+
 ---
 
 ## การตั้ง Manifest
@@ -156,7 +158,7 @@ ln -s AGENTS.md <BACKEND>.md
 
 ## การตั้งค่าหลายภาษา
 
-Template แนบมากับคู่ `docs/en/` และ `docs/th/` สำหรับทุก `docs/en/*.en.md` มี `docs/th/*.th.md` ที่จับคู่ เมื่อแก้ตัวหนึ่ง ต้องแก้อีกตัว
+Repository ของ template เก็บคู่ `docs/en/` และ `docs/th/` ส่วน agent ใหม่ได้เฉพาะไฟล์ภาษาอังกฤษที่ `AGENTS.md` ใช้ ใน template ทุก `docs/en/*.en.md` ต้องมี `docs/th/*.th.md` ที่จับคู่ เมื่อแก้ตัวหนึ่ง ต้องแก้อีกตัว
 
 เพิ่มภาษาที่สาม (เช่น ญี่ปุ่น ISO 639-1 `ja`):
 
