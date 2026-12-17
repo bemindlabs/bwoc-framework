@@ -4,7 +4,7 @@ Trimmed and corrected what an agent reads when it starts: the template's `AGENTS
 
 ## What changed
 
-- `AGENTS.md`: 15.2 KB to 12.2 KB. Section 8.1 is now the one list of start steps, and it says to skip files that do not exist yet. A new agent has no `MEMORY.md` or `task-log.jsonl`.
+- `AGENTS.md`: 15.2 KB to 12.6 KB. Section 8.1 is now the one list of start steps, and it says to skip files that do not exist yet. A new agent has no `MEMORY.md` or `task-log.jsonl`.
 - `persona/README.md`: identity, role, scope, constraints only. The harness loads this file, so the old authoring prompts ("Describe what this agent does…") reached the model as instructions.
 - `bwoc new`: an undeclared scope is written as "not declared; …" instead of an empty code span.
 - `bwoc doc new retrospectives` also reads `session-metrics.jsonl` in the workspace root and in each agent's folder, which is where the harness writes it.

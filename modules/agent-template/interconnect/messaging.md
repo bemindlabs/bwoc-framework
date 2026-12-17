@@ -72,7 +72,7 @@ Backward compatibility: old readers parsing envelopes as `serde_json::Value` ign
 
 | `from` value | Meaning | Trust gate |
 |---|---|---|
-| `"user"` | Human operator (via `bwoc send` default) | Always passes (recipient cannot refuse the user) |
+| `"user"` | No sender given (`bwoc send` default), normally the human operator. Not authenticated: any agent can send it | Always passes the gate, which does not prove who sent it. See `AGENTS.md` §5.3 |
 | `"agent-<name>"` | Another agent in the same workspace | Subject to recipient's `requiredTrust` if gating is on |
 | anything else | Reserved for future identity sources (signed external senders, etc.) | Refused with `reason: "unknown_sender"` |
 
