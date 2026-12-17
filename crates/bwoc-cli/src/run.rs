@@ -136,7 +136,7 @@ pub enum RunError {
     )]
     HeadlessUnsupported { backend: String },
     #[error(
-        "backend '{backend}' would read a task starting with `-` as an option; \
+        "backend '{backend}' may read a task starting with `-` as an option; \
          start the task with a word instead"
     )]
     OptionLikeTask { backend: String },
@@ -448,6 +448,13 @@ pub fn build_command(
             // than hanging the run. The permissive `--allow-all-tools` is
             // deliberately NOT passed — GitHub's own guidance scopes it to
             // sandboxed/container environments (matches our fail-safe posture).
+            // Copilot's docs do not say that `--` ends the options, so a task
+            // beginning with `-` is refused rather than guessed at.
+            if task.starts_with('-') {
+                return Err(RunError::OptionLikeTask {
+                    backend: "copilot".to_string(),
+                });
+            }
             Ok((
                 "copilot".to_string(),
                 vec![
@@ -585,7 +592,14 @@ pub fn build_command(
         Backend::Qodercli => {
             // `-p` print mode auto-denies permission prompts (fail-closed);
             // `--yolo` is deliberately NOT passed. `--max-turns` bounds a runaway
-            // loop. Task is `-p`'s value, last.
+            // loop. Task is `-p`'s value, last. Qoder's docs do not say that `--`
+            // ends the options, so a task beginning with `-` is refused rather
+            // than guessed at — as for droid.
+            if task.starts_with('-') {
+                return Err(RunError::OptionLikeTask {
+                    backend: "qodercli".to_string(),
+                });
+            }
             Ok((
                 "qodercli".to_string(),
                 vec![
@@ -599,7 +613,14 @@ pub fn build_command(
         Backend::Mastracode => {
             // `--permission-mode deny` is required: the default (`auto`)
             // approves every tool call. `deny` fails closed — a task that needs
-            // a write aborts rather than being silently approved.
+            // a write aborts rather than being silently approved. Mastra Code's
+            // docs do not say that `--` ends the options either, so a task
+            // beginning with `-` is refused rather than guessed at.
+            if task.starts_with('-') {
+                return Err(RunError::OptionLikeTask {
+                    backend: "mastracode".to_string(),
+                });
+            }
             let mut args = vec!["--permission-mode".to_string(), "deny".to_string()];
             if let Some(effort) = manifest_effort(config_dir) {
                 args.push("--thinking-level".to_string());
@@ -1043,8 +1064,17 @@ mod tests {
         let build = |b| build_command(b, tmp.path(), tmp.path(), "--version", "m");
         let (_, args) = build(Backend::Claude).unwrap();
         assert_eq!(args, ["-p", "--", "--version"]);
-        let err = build(Backend::Droid).unwrap_err();
-        assert!(matches!(err, RunError::OptionLikeTask { ref backend } if backend == "droid"));
+        for (backend, name) in [
+            (Backend::Droid, "droid"),
+            (Backend::Qodercli, "qodercli"),
+            (Backend::Mastracode, "mastracode"),
+            (Backend::Copilot, "copilot"),
+        ] {
+            match build(backend) {
+                Err(RunError::OptionLikeTask { backend }) => assert_eq!(backend, name),
+                other => panic!("{name}: expected OptionLikeTask, got {other:?}"),
+            }
+        }
     }
 
     #[test]
