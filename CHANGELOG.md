@@ -13,6 +13,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - **`bwoc run` no longer lets Claude read a task as an option.** A task such as `--task=--version` was taken as a flag; it now follows `--`. For Droid, whose docs do not mention `--`, a task that starts with `-` is refused.
 - **`bwoc run` refuses an option-like task for Copilot, Qoder and Mastra Code too.** Their docs do not say that `--` ends the options, so a task beginning with `-` is refused instead of being passed where it could be read as a flag, as `droid` already did.
 
+### Fixed
+
+- **The herdr tests no longer fail on a loaded machine.** Each fake-server round trip had a two-second budget, which a run of more than a thousand parallel tests on a busy CI runner sometimes exceeded, failing a different test each time. The tests now use a named thirty-second budget; the production default is unchanged. Test-only.
+
 ### Changed
 
 - **The agent template's start-up files are shorter and match what the code does.** `AGENTS.md` goes from 15.2 KB to 12.6 KB: the placeholder table (which `bwoc new` turned into rows of substituted values), the incarnation checklist and the copied config block are gone. Section numbers and the specification version (3.0) are unchanged. Agents are no longer asked to write session metrics by hand: harness task runs write them, and chat, headless and other backends' sessions now leave no record. The trust section now says that `from user` does not prove a message is from the operator. Existing agents keep their own copy.

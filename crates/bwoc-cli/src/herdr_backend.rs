@@ -620,7 +620,7 @@ mod tests {
     #[cfg(unix)]
     mod socket {
         use super::*;
-        use crate::herdr::tests::fake_server;
+        use crate::herdr::tests::{FAKE_SERVER_BUDGET, fake_server};
         use std::sync::{Arc, Mutex};
 
         type Log = Arc<Mutex<Vec<(String, Value)>>>;
@@ -652,7 +652,7 @@ mod tests {
                 Some(sock),
                 false,
                 Some(PathBuf::from("/ws")),
-                Duration::from_secs(2),
+                FAKE_SERVER_BUDGET,
             )
         }
 
