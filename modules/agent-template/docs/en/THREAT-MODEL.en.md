@@ -196,7 +196,7 @@ Absolutely forbidden regardless of reason. Violation → halt + security alert.
 | Tool call | Allow-list, args sanitized |
 | File ops | Path within worktree |
 | Commits | Scope, no secrets |
-| Inter-agent message | Signed, sender trusted |
+| Inter-agent message | Signature verified, sender trusted. `from: user` is never authenticated |
 | Egress | Domain allow-list |
 
 ---

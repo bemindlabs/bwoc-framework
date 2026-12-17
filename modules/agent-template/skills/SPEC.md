@@ -17,7 +17,7 @@ tags:
 
 A skill is a concrete capability an agent owns — "schema review", "migration planning", "test authoring", "release notes generation". Each skill is small enough to verify and bounded enough to refuse out-of-scope work cleanly.
 
-Skill files are reference material: no backend loads them into the prompt; the agent sees one only if it reads it.
+No backend loads skill files into the prompt. The agent lists this directory when a task starts and reads a file only when it fits, so name each file after the task it helps with.
 
 Skills compose with three other slots:
 

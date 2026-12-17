@@ -12,6 +12,18 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - **`bwoc council propose --id` refuses a path.** Such an id could overwrite a `.json` file outside `.bwoc/council/`.
 - **`bwoc run` no longer lets Claude read a task as an option.** A task such as `--task=--version` was taken as a flag; it now follows `--`. For Droid, whose docs do not mention `--`, a task that starts with `-` is refused.
 
+### Changed
+
+- **The agent template's start-up files are shorter and match what the code does.** `AGENTS.md` goes from 15.2 KB to 12.6 KB: the placeholder table (which `bwoc new` turned into rows of substituted values), the incarnation checklist and the copied config block are gone. Section numbers and the specification version (3.0) are unchanged. Agents are no longer asked to write session metrics by hand: harness task runs write them, and chat, headless and other backends' sessions now leave no record. The trust section now says that `from user` does not prove a message is from the operator. Existing agents keep their own copy.
+- **`bwoc new` no longer copies framework reference docs into each agent.** Markdown per agent goes from 387 KB in 35 files (3.17.1) to 135 KB in 15. Left out: the template's `README.md`, the Thai translations, the examples, and the specs `AGENTS.md` does not use. They stay in `modules/agent-template/`. A file you changed or added in your own template is always copied, and a template with its own `AGENTS.md` is copied whole.
+- **`bwoc init` writes shorter READMEs** (2.8 KB to 0.7 KB in total), and their guide link now works outside the framework repository.
+
+### Fixed
+
+- **New agents no longer get a blank scope.** Without `--scope` / `--out-of-scope`, `bwoc new` now writes that the scope is not declared and that the agent should ask.
+- **Template claims that were wrong:** `persona/` and `mindsets/` are loaded (condensed) in harness chat and headless sessions; the threat-model path existed under another name; harness task runs write `session-metrics.jsonl` in the working directory; not every backend blocks `rm -rf` of the repository root.
+- **`bwoc doc new retrospectives` now finds the metrics the harness writes.** It read only `metrics/` folders, while the harness writes `session-metrics.jsonl` directly in its working directory (the workspace root or an agent's folder).
+
 ## [v2026.10.14-1] — 2026-10-14 — 3.17.1
 
 **Fixes from a review of 531 old review comments.** Path checks for `peer learn`, `doc view`, team ids and custom doc kinds; harness budget, streaming and process-cleanup fixes; Windows guardrail and session-marker fixes. No behaviour changes beyond the fixes listed.

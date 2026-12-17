@@ -131,7 +131,7 @@ bwoc trust agent-beta --json | jq -r '.declared.vatta'
    - process envelope อื่น ๆ ต่อไปตามปกติ
 4. ผู้ส่ง **ไม่** ได้รับการแจ้งเตือนอัตโนมัติว่าถูกปฏิเสธ ถ้าสนใจสามารถ `bwoc inbox <recipient> --json | jq '.[] | select(.refused)'`
 
-ผู้ส่ง == `user` เป็นกรณีพิเศษ: ข้อความจาก user ผ่านเสมอ (user อยู่เหนือ trust gate โดยนิยาม) Trust gate คุม agent→agent messaging เท่านั้น
+ผู้ส่ง == `user` เป็นกรณีพิเศษ: ข้อความจาก `user` ผ่านเสมอ แต่ชื่อนี้ไม่มีการยืนยันตัวตน `bwoc send` เขียนค่านี้ทุกครั้งที่ไม่ได้ระบุผู้ส่ง การผ่าน gate จึงไม่ได้พิสูจน์ว่าผู้ใช้เป็นผู้ส่ง Trust gate คุม agent→agent messaging เท่านั้น
 
 พฤติกรรม default — `trust.requiredTrust` ว่างหรือไม่มี — คือ **ไม่ gating** Framework ship แบบ permissive โดย default; ผู้รับ opt-in เข้ามาที่ refusal agent ที่ incarnate ใหม่จะได้รับ default ที่ไม่ว่างจาก template scaffold (`["vatta", "noCatthana"]`) — ดู [Scaffolding ของ manifest](#scaffolding-ของ-manifest) — เพื่อให้ feature ไม่เป็น vestigial ในทางปฏิบัติ ในขณะที่ permissive ในระดับนโยบาย
 
@@ -159,7 +159,7 @@ gate **เปิดโดย default ในรูปแบบ enforce** (ตั�
 
 **Can't-verify paths refuse เสมอโดยไม่คำนึง mode** เมื่อ daemon resolve manifest ของผู้ส่งไม่ได้ (`no_workspace`, `registry_unreadable`, `unknown_sender`, `sender_manifest_unreadable`) envelope ถูกปฏิเสธ ผู้ส่งที่ตรวจสอบไม่ได้ไม่สามารถ warn-pass ได้
 
-**`from: "user"` ผ่านเสมอ** โดยไม่คำนึง mode หรือคุณสมบัติที่ require Trust gate คุม agent→agent messaging เท่านั้น
+**`from: "user"` ผ่านเสมอ** โดยไม่คำนึง mode หรือคุณสมบัติที่ require และการผ่านไม่ได้พิสูจน์ว่าใครเป็นผู้ส่ง Trust gate คุม agent→agent messaging เท่านั้น
 
 เหตุผลของ design 3-state: strict-by-default สำหรับ trust model ที่ self-declared (ไม่ sign) คือ **security theater** — adversary โกหก manifest ของตัวเองได้ `warn` ให้ผู้รับมีข้อมูลตัดสินใจโดยไม่ commit framework กับ semantics false-strict `warn` เป็น opt-in อย่างเคร่งครัดเพื่อให้ agent เก่าที่มี `requiredTrust` ไม่ว่าง ยัง refuse ตาม v1 เดิม (Anicca — ไม่มี silent security regression)
 

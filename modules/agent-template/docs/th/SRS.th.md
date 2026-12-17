@@ -39,7 +39,7 @@
 
 | กลุ่ม FR | สถานะ | บังคับใช้โดย / ช่องว่าง |
 |---|---|---|
-| FR-1 Persona & identity | บางส่วน | `bwoc new` กรอก `AGENTS.md` §1 และ `persona/README.md`; slot `persona/`, `mindsets/`, `skills/` ไม่เคยถูกโหลดเข้า prompt |
+| FR-1 Persona & identity | บางส่วน | `bwoc new` กรอก `AGENTS.md` §1 และ `persona/README.md`; session แบบ chat และ headless ของ harness โหลด `persona/` และ `mindsets/` ฉบับย่อ; vendor CLI ไม่โหลดทั้งสอง และไม่มี backend ใดโหลด `skills/` |
 | FR-2 Goal setting & task log | ไม่ถูกบังคับใช้ | วงจรอริยสัจ 4 และ `task-log.jsonl` เป็น convention; `bwoc check` แค่เตือนเมื่อไม่มีไฟล์ log |
 | FR-3 Inter-agent communication | บางส่วน | มีการส่งข้อความผ่าน `bwoc send` / inbox; ไม่มีการ parse `capabilities.md`; คุณภาพข้อความและ bilingual parity เป็นกฎตอน review |
 | FR-4 Worktree & commit discipline | บางส่วน | sandbox ของ harness จำกัด tool ไว้ใน worktree และ guardrail บล็อก force-push / `--no-verify`; worktree ต่อ task, ห้าม stash และ rebase-only เป็น convention |

@@ -98,7 +98,11 @@ Double curly braces, camelCase:
 |---|---|---|
 | `{{agentId}}` | Agent identifier | `agent-oracle-coding` |
 | `{{name}}` | Agent name (short) | `oracle-coding` |
-| `{{taskId}}` | Task identifier | `PROJ-42` |
+| `{{agentRole}}` | One-line role | `documentation writer` |
+| `{{primaryCapability}}` | What the agent is skilled at; defaults to the role | `technical writing` |
+| `{{scopeDescription}}` | What the agent does | `maintains docs/` |
+| `{{outOfScope}}` | What the agent does not do | `production code` |
+| `{{taskId}}` | Task identifier; stays literal until a task is assigned | `PROJ-42` |
 | `{{moduleName}}` | Module path | `my-module` |
 | `{{branchName}}` | Git branch | `feat/PROJ-42` |
 | `{{worktreePath}}` | Worktree directory | `/tmp/proj-42` |

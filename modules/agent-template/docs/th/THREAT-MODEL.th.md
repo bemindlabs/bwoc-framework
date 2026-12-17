@@ -196,7 +196,7 @@
 | Tool call | Allow-list, args sanitized |
 | File ops | Path within worktree |
 | Commits | Scope, no secrets |
-| Inter-agent message | Signed, sender trusted |
+| Inter-agent message | ตรวจลายเซ็นแล้ว และเชื่อถือผู้ส่ง ส่วน `from: user` ไม่มีการยืนยันตัวตน |
 | Egress | Domain allow-list |
 
 ---

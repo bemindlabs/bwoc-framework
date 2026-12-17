@@ -131,7 +131,7 @@ When `bwoc send <recipient> <message>` (or future agent-originated send) appends
    - Continues processing later envelopes normally.
 4. The sender does NOT get an automatic notification of refusal. They can `bwoc inbox <recipient> --json | jq '.[] | select(.refused)'` if they're interested.
 
-Sender == `user` is a special case: user-originated messages always pass (the user is by definition above the trust gate). Trust gates govern agent→agent messaging only.
+Sender == `user` is a special case: a message from `user` always passes. The name is not authenticated: `bwoc send` writes it whenever no sender is given, so passing the gate does not prove that the operator sent the message. Trust gates govern agent→agent messaging only.
 
 Default behavior — `trust.requiredTrust` empty or absent — is **no gating**. The framework ships permissive by default; recipients opt in to refusal. Newly-incarnated agents inherit a non-empty default from the template scaffold (`["vatta", "noCatthana"]`) — see [Manifest scaffolding](#manifest-scaffolding) — so the feature isn't vestigial in practice while staying permissive at the policy layer.
 
@@ -159,7 +159,7 @@ The gate runs **on by default in enforce form** (since the release following 3.1
 
 **Can't-verify paths always refuse regardless of mode.** When the daemon cannot resolve the sender's manifest (`no_workspace`, `registry_unreadable`, `unknown_sender`, `sender_manifest_unreadable`), the envelope is refused. An unverifiable sender is not warn-passable.
 
-**`from: "user"` always passes** regardless of mode or required qualities. Trust gates govern agent→agent messaging only.
+**`from: "user"` always passes** regardless of mode or required qualities, and passing does not prove who sent it. Trust gates govern agent→agent messaging only.
 
 The motivation for this 3-state design: strict-by-default for a self-declared (un-signed) trust model is **security theater** — an adversary can lie in their manifest. `warn` gives recipients data to decide whether refusal is warranted without committing the framework to false-strict semantics. `warn` is strictly opt-in so existing agents with non-empty `requiredTrust` keep their v1 refuse behaviour unchanged (Anicca — no silent security regression).
 

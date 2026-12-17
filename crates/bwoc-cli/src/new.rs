@@ -216,8 +216,8 @@ pub fn incarnate(
         eprintln!("bwoc new: note: {msg}");
     }
 
-    // 1. Copy template tree to target (skip .git, *.example.*).
-    copy_tree(&resolved.template, &resolved.target)?;
+    // 1. Copy template tree to target (skip .git, *.example.*, reference docs).
+    copy_template(&resolved.template, &resolved.target)?;
 
     // 2. Create backend symlinks (replace any copied files first).
     let symlinks = create_symlinks(&resolved.target)?;
@@ -675,7 +675,7 @@ fn resolve(
     )?;
 
     // Persona scope is optional but recommended — promptable on TTY.
-    // Empty input leaves `{{scopeDescription}}` raw for manual edit later.
+    // Empty input is written as "not declared", for manual edit later.
     let scope_description = resolve_optional_text(
         args.scope,
         "scope",
@@ -1020,8 +1020,75 @@ fn read_descriptions(template: &Path) -> Result<HashMap<String, String>, NewErro
     Ok(out)
 }
 
+/// Template files that document the framework rather than instruct the agent.
+/// They stay in the framework repository; copying them put about 250 KB of
+/// text an agent never needs into every agent folder.
+const REFERENCE_DOCS: &[&str] = &[
+    "README.md",
+    "docs/th",
+    "docs/en/HANDBOOK.en.md",
+    "docs/en/OVERVIEW.en.md",
+    "docs/en/PRD.en.md",
+    "docs/en/SELF-IMPROVEMENT.en.md",
+    "docs/persona-example.bad.md",
+    "docs/persona-example.good.md",
+    "docs/project-example.md",
+    "docs/reference-example.md",
+    "interconnect/messaging.th.md",
+    "interconnect/routing.th.md",
+    "interconnect/sangha.th.md",
+    "interconnect/trust.th.md",
+];
+
+/// Copy the template, leaving out [`REFERENCE_DOCS`] that are identical to the
+/// ones this binary ships. They are skipped, never deleted afterwards: a copied
+/// directory symlink would lead a delete into the operator's own files.
+///
+/// A template with its own `AGENTS.md` is copied whole, because that file may
+/// tell the agent to read any of them.
+fn copy_template(template: &Path, target: &Path) -> io::Result<()> {
+    if !same_as_shipped(&template.join("AGENTS.md"), Path::new("AGENTS.md"))? {
+        return copy_tree(template, target);
+    }
+    copy_tree_except(template, target, &|from| {
+        let Ok(rel) = from.strip_prefix(template) else {
+            return Ok(false);
+        };
+        Ok(is_reference_doc(rel) && same_as_shipped(from, rel)?)
+    })?;
+    for rel in REFERENCE_DOCS {
+        // Only succeeds on a real, empty directory: one left with no files.
+        let _ = fs::remove_dir(target.join(rel));
+    }
+    Ok(())
+}
+
+fn is_reference_doc(rel: &Path) -> bool {
+    REFERENCE_DOCS.iter().any(|doc| rel.starts_with(doc))
+}
+
+/// Whether `path` holds the shipped text of `rel`, ignoring CRLF against LF: a
+/// Windows checkout and the binary can differ in that alone.
+fn same_as_shipped(path: &Path, rel: &Path) -> io::Result<bool> {
+    let Some(shipped) = EMBEDDED_TEMPLATE.get_file(rel) else {
+        return Ok(false);
+    };
+    let ours = fs::read(path)?;
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).replace("\r\n", "\n");
+    Ok(ours == shipped.contents() || text(&ours) == text(shipped.contents()))
+}
+
 /// Recursive copy. Skips `.git/` and `*.example.*` to match the shell script.
 fn copy_tree(src: &Path, dst: &Path) -> io::Result<()> {
+    copy_tree_except(src, dst, &|_| Ok(false))
+}
+
+/// [`copy_tree`] without the regular files for which `skip` returns true.
+fn copy_tree_except(
+    src: &Path,
+    dst: &Path,
+    skip: &dyn Fn(&Path) -> io::Result<bool>,
+) -> io::Result<()> {
     fs::create_dir_all(dst)?;
     for entry in fs::read_dir(src)? {
         let entry = entry?;
@@ -1037,7 +1104,7 @@ fn copy_tree(src: &Path, dst: &Path) -> io::Result<()> {
         let to = dst.join(&name);
         let ft = entry.file_type()?;
         if ft.is_dir() {
-            copy_tree(&from, &to)?;
+            copy_tree_except(&from, &to, skip)?;
         } else if ft.is_symlink() {
             // Preserve symlinks rather than dereferencing them.
             #[cfg(unix)]
@@ -1051,7 +1118,7 @@ fn copy_tree(src: &Path, dst: &Path) -> io::Result<()> {
                 // On non-Unix, copy the link target's content rather than the link.
                 fs::copy(&from, &to)?;
             }
-        } else {
+        } else if !skip(&from)? {
             fs::copy(&from, &to)?;
         }
     }
@@ -1147,6 +1214,17 @@ fn build_manifest(r: &Resolved) -> Manifest {
     }
 }
 
+/// Written into the agent's instructions when no scope was given. A blank line
+/// would read as "no limits"; this tells the agent what to do instead.
+const SCOPE_NOT_DECLARED: &str =
+    "not declared; stay within the role above and ask before going further";
+const OUT_OF_SCOPE_NOT_DECLARED: &str =
+    "not declared; ask the operator when a request does not clearly fit the role";
+
+fn declared_or<'a>(value: Option<&'a str>, fallback: &'a str) -> &'a str {
+    value.filter(|s| !s.trim().is_empty()).unwrap_or(fallback)
+}
+
 /// Substitute every manifest-backed placeholder in the freshly-cloned
 /// agent's AGENTS.md and persona/README.md. After this runs, the only
 /// `{{...}}` patterns remaining must be `{{taskId}}` (runtime) so that
@@ -1157,13 +1235,14 @@ fn build_manifest(r: &Resolved) -> Manifest {
 /// - `{{deepMemoryCmd}}`  → `# (Tier 2 not configured)` when not provided
 /// - `{{worktreeBase}}`   → `/tmp` when not provided
 /// - `{{primaryCapability}}` → `role` value when not provided
+/// - `{{scopeDescription}}`, `{{outOfScope}}` → a "not declared" line
 /// - `{{moduleName}}`     → `<module>` (shows it is a per-task fill-in, not an
 ///   incarnation constant; angle brackets signal an example)
 /// - `{{maxConcurrentTasks}}` → `3` (the spec default from config.manifest.json)
 fn substitute_all_placeholders(target: &Path, r: &Resolved) -> Result<(), NewError> {
     let agent_id = format!("agent-{}", r.name);
-    let scope = r.scope_description.as_deref().unwrap_or("");
-    let out_of_scope = r.out_of_scope.as_deref().unwrap_or("");
+    let scope = declared_or(r.scope_description.as_deref(), SCOPE_NOT_DECLARED);
+    let out_of_scope = declared_or(r.out_of_scope.as_deref(), OUT_OF_SCOPE_NOT_DECLARED);
     let primary_capability = r
         .primary_capability
         .as_deref()
@@ -1660,6 +1739,125 @@ mod tests {
             Ok(_) => panic!("expected MissingFields(role, model), got Ok"),
             Err(e) => panic!("expected MissingFields(role, model), got {e:?}"),
         }
+    }
+
+    #[test]
+    fn undeclared_scope_is_stated_not_blank() {
+        for blank in [None, Some(""), Some("  ")] {
+            assert_eq!(declared_or(blank, SCOPE_NOT_DECLARED), SCOPE_NOT_DECLARED);
+        }
+        assert_eq!(
+            declared_or(Some("docs only"), SCOPE_NOT_DECLARED),
+            "docs only"
+        );
+    }
+
+    /// Template files named in AGENTS.md, minus the ones an agent creates.
+    fn template_files_named_in_agents_md(template: &Path) -> Vec<String> {
+        let text = fs::read_to_string(template.join("AGENTS.md")).expect("template AGENTS.md");
+        let created_by_agent = ["MEMORY.md", "task-log.jsonl", "session-metrics.jsonl"];
+        let named: Vec<String> = text
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .filter(|s| !s.contains([' ', '<', '{', '\n']))
+            .filter(|s| [".md", ".json", ".jsonl"].iter().any(|e| s.ends_with(e)))
+            .filter(|s| !created_by_agent.contains(s) && *s != "SPEC.md")
+            .map(str::to_string)
+            .collect();
+        assert!(named.len() >= 5, "path scan found too little: {named:?}");
+        named
+    }
+
+    /// AGENTS.md is loaded on every session, so a file it names must exist in
+    /// the template, or be one the agent creates itself.
+    #[test]
+    fn template_agents_md_names_only_files_that_exist() {
+        let template =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../modules/agent-template");
+        for rel in template_files_named_in_agents_md(&template) {
+            assert!(
+                template.join(&rel).is_file(),
+                "AGENTS.md names missing {rel}"
+            );
+        }
+    }
+
+    /// A scratch copy of the repository's template, and a path for the agent.
+    fn lean_fixture(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let shipped =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../modules/agent-template");
+        let root = std::env::temp_dir().join(format!("bwoc-lean-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let template = root.join("template");
+        copy_tree(&shipped, &template).unwrap();
+        let agent = root.join("agent");
+        (root, template, agent)
+    }
+
+    /// Every listed path must exist in the template (a rename would silently
+    /// bring the file back), and everything AGENTS.md names must survive.
+    #[test]
+    fn reference_docs_are_left_out_of_new_agents() {
+        let (root, template, agent) = lean_fixture("out");
+        copy_template(&template, &agent).unwrap();
+        for rel in REFERENCE_DOCS {
+            assert!(template.join(rel).exists(), "{rel} is not in the template");
+            assert!(!agent.join(rel).exists(), "{rel} was copied");
+        }
+        for rel in template_files_named_in_agents_md(&template) {
+            assert!(agent.join(&rel).is_file(), "AGENTS.md needs {rel}");
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn reference_docs_the_operator_changed_are_copied() {
+        let (root, template, agent) = lean_fixture("own");
+        let own = ["README.md", "docs/th/PRD.th.md", "docs/th/TEAM.th.md"];
+        for rel in own {
+            fs::write(template.join(rel), "ours").unwrap();
+        }
+        // Line endings alone are not a change.
+        let crlf = template.join("docs/th/SRS.th.md");
+        let text = fs::read_to_string(&crlf).unwrap().replace("\r\n", "\n");
+        fs::write(&crlf, text.replace('\n', "\r\n")).unwrap();
+        copy_template(&template, &agent).unwrap();
+        for rel in own {
+            assert_eq!(
+                fs::read_to_string(agent.join(rel)).unwrap(),
+                "ours",
+                "{rel}"
+            );
+        }
+        assert!(!agent.join("docs/th/SRS.th.md").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn template_with_its_own_agents_md_is_copied_whole() {
+        let (root, template, agent) = lean_fixture("whole");
+        fs::write(template.join("AGENTS.md"), "Read `docs/en/HANDBOOK.en.md`.").unwrap();
+        copy_template(&template, &agent).unwrap();
+        for rel in REFERENCE_DOCS {
+            assert!(agent.join(rel).exists(), "{rel} was left out");
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Copying must not reach through a link into the operator's real files.
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_template_docs_are_not_touched() {
+        let (root, template, agent) = lean_fixture("link");
+        let real = root.join("real-docs");
+        fs::rename(template.join("docs"), &real).unwrap();
+        std::os::unix::fs::symlink(&real, template.join("docs")).unwrap();
+        copy_template(&template, &agent).unwrap();
+        assert!(real.join("en/HANDBOOK.en.md").is_file());
+        assert!(real.join("th/PRD.th.md").is_file());
+        assert!(agent.join("docs").is_symlink());
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
