@@ -129,7 +129,7 @@ bwoc trust agent-beta --json | jq -r '.declared.vatta'
    - mark envelope เป็น `refused` (ไม่ลบ — auditability สำคัญ)
    - เขียน field `refused: { reason: "missing_trust", missing: [qualities] }` บน envelope
    - process envelope อื่น ๆ ต่อไปตามปกติ
-4. ผู้ส่ง **ไม่** ได้รับการแจ้งเตือนอัตโนมัติว่าถูกปฏิเสธ ถ้าสนใจสามารถ `bwoc inbox <recipient> --json | jq '.[] | select(.refused)'`
+4. ผู้ส่ง **ไม่** ได้รับการแจ้งเตือนอัตโนมัติว่าถูกปฏิเสธ ถ้าสนใจสามารถ `bwoc inbox <recipient> --json | jq '.messages[] | select(.refused)'` ส่วนข้อความแบบธรรมดาจะมี `(refused by the trust gate: …)` กำกับ
 
 ผู้ส่ง == `user` เป็นกรณีพิเศษ: ข้อความจาก `user` ผ่านเสมอ แต่ชื่อนี้ไม่มีการยืนยันตัวตน `bwoc send` เขียนค่านี้ทุกครั้งที่ไม่ได้ระบุผู้ส่ง การผ่าน gate จึงไม่ได้พิสูจน์ว่าผู้ใช้เป็นผู้ส่ง Trust gate คุม agent→agent messaging เท่านั้น
 

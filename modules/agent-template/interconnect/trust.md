@@ -129,7 +129,7 @@ When `bwoc send <recipient> <message>` (or future agent-originated send) appends
    - Marks the envelope as `refused` (does NOT delete it — auditability matters).
    - Writes a `refused: { reason: "missing_trust", missing: [qualities] }` field on the envelope.
    - Continues processing later envelopes normally.
-4. The sender does NOT get an automatic notification of refusal. They can `bwoc inbox <recipient> --json | jq '.[] | select(.refused)'` if they're interested.
+4. The sender does NOT get an automatic notification of refusal. They can `bwoc inbox <recipient> --json | jq '.messages[] | select(.refused)'`; the plain text output marks them with `(refused by the trust gate: …)` if they're interested.
 
 Sender == `user` is a special case: a message from `user` always passes. The name is not authenticated: `bwoc send` writes it whenever no sender is given, so passing the gate does not prove that the operator sent the message. Trust gates govern agent→agent messaging only.
 

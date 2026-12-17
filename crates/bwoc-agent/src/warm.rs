@@ -28,6 +28,7 @@
 //!
 //! Opt-in: `BWOC_WARM=1`. Off by default (announce/wake behaviour is unchanged).
 
+use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -346,10 +347,7 @@ impl WarmHarness {
         let summary: String = reply.trim().chars().take(200).collect();
         // Build with per-arg `.arg()` so the workspace path passes as an `OsStr`
         // (a `to_string_lossy()` would corrupt a non-UTF8 path).
-        match Command::new(bwoc)
-            .args(["task", "complete", team, task, "--as", &self.self_id])
-            .arg("--workspace")
-            .arg(root)
+        match complete_command(bwoc, team, task, &self.self_id, root)
             .current_dir(&self.agent_dir)
             .output()
         {
@@ -409,9 +407,24 @@ impl Drop for WarmHarness {
     }
 }
 
+/// `bwoc task complete` with every option first and the ids after `--`, so a
+/// team or task id that starts with `-` is read as an id. The workspace goes in
+/// as an `OsStr` so a non-UTF8 path survives.
+fn complete_command(bwoc: &Path, team: &str, task: &str, self_id: &str, root: &Path) -> Command {
+    let mut cmd = Command::new(bwoc);
+    cmd.arg("task")
+        .arg("complete")
+        .arg(format!("--as={self_id}"));
+    let mut workspace_arg = OsString::from("--workspace=");
+    workspace_arg.push(root.as_os_str());
+    cmd.arg(workspace_arg).args(["--", team, task]);
+    cmd
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ffi::OsStr;
     use std::fs;
     use tempfile::TempDir;
 
@@ -489,5 +502,29 @@ mod tests {
         assert!(w.task_requires_plan("squad", "t1"), "t1 is plan-gated");
         assert!(!w.task_requires_plan("squad", "t2"), "t2 is not");
         assert!(!w.task_requires_plan("squad", "missing"), "unknown → false");
+    }
+
+    #[test]
+    fn complete_ids_follow_double_dash() {
+        let cmd = complete_command(
+            Path::new("bwoc"),
+            "squad",
+            "--help",
+            "agent-x",
+            Path::new("/ws"),
+        );
+        let args: Vec<_> = cmd.get_args().collect();
+        assert_eq!(
+            args,
+            [
+                OsStr::new("task"),
+                OsStr::new("complete"),
+                OsStr::new("--as=agent-x"),
+                OsStr::new("--workspace=/ws"),
+                OsStr::new("--"),
+                OsStr::new("squad"),
+                OsStr::new("--help"),
+            ]
+        );
     }
 }

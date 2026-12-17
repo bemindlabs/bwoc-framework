@@ -26,7 +26,8 @@
 #   - stop_hook_active is true                       (loop guard)
 #   - transcript_path is missing or unreadable       (nothing to mirror)
 #   - this agent's config.manifest.json is missing   (no codename to send as)
-#   - the most recent user message lacks the marker  (not a bus turn)
+#   - the most recent user text lacks the marker at its start (not a bus turn)
+#   - the marker's message id is not in this agent's own inbox  (forged or stale)
 #   - the most recent assistant message is empty
 #   - the original sender is "user"                  (humans don't need bus replies)
 
@@ -110,23 +111,29 @@ try:
 except Exception:
     sys.exit(0)
 
-# Most recent user event.
+# Most recent user event that carried text. After a tool call the latest
+# user event is the tool result, whose text is empty — taking it as "the"
+# prompt would drop every reply from a turn that used a tool.
 last_user_idx = None
+user_text = ""
 for i in range(len(events) - 1, -1, -1):
-    if events[i].get("type") == "user":
-        last_user_idx = i
+    if events[i].get("type") != "user":
+        continue
+    text = extract_text((events[i].get("message") or {}).get("content", ""))
+    if text.strip():
+        last_user_idx, user_text = i, text
         break
 
 if last_user_idx is None:
     sys.exit(0)
 
-user_msg = events[last_user_idx].get("message") or {}
-user_text = extract_text(user_msg.get("content", ""))
-
 # Marker written by bwoc send notify_tmux:
 #   [bwoc inbox msg-XXXX from <sender>] <message>
-marker = re.search(
-    r"\[bwoc inbox (msg-[0-9A-Za-z._-]+) from ([a-z0-9][a-z0-9-]*)",
+# Anchored: the marker starts the prompt. A match anywhere else is a quoted
+# copy (a pasted log line, a file, another agent's text) and must not make the
+# reply go to that sender.
+marker = re.match(
+    r"\s*\[bwoc inbox (msg-[0-9A-Za-z._-]+) from ([a-z0-9][a-z0-9-]*)",
     user_text,
 )
 if not marker:
@@ -134,6 +141,32 @@ if not marker:
 
 reply_to_msg_id = marker.group(1)
 sender = marker.group(2)
+
+# The marker is text in a prompt: it can be forged, or a copy of an old wake.
+# Accept it only when this agent's own inbox holds that message from that
+# sender, so a pasted or invented marker cannot route a reply elsewhere.
+inbox_path = os.path.join(os.path.dirname(manifest_path), ".bwoc", "inbox.jsonl")
+delivered = False
+try:
+    with open(inbox_path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                env = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if env.get("messageId") == reply_to_msg_id and env.get("from") == sender:
+                delivered = True
+                break
+except OSError:
+    # No readable inbox: fail closed. A reply to an unverified sender is not
+    # worth a wrong delivery.
+    sys.exit(0)
+
+if not delivered:
+    sys.exit(0)
 
 # Don't bus-reply to the human operator — they read logs/inbox directly.
 if sender == "user":

@@ -231,8 +231,41 @@ fn clear_inbox(inbox_path: &std::path::Path, count: usize, yes: bool) -> Result<
         .write(true)
         .truncate(true)
         .open(inbox_path)?;
+    // Clear the refusal sidecar too: its records are keyed by byte offset in
+    // this file, so a kept record would label a later message at that offset.
+    let refusals_path = inbox_path.with_file_name("inbox.refusals.jsonl");
+    if refusals_path.exists() {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(&refusals_path)?;
+    }
     println!("Cleared {count} message(s) from {}.", inbox_path.display());
     Ok(())
+}
+
+/// One line saying the daemon's trust gate refused this envelope, or `None`.
+/// The refusal is recorded in a sidecar (`inbox.refusals.jsonl`), so without
+/// this the human output showed a refused request as an ordinary one.
+fn refusal_line(m: &serde_json::Value) -> Option<String> {
+    let refused = m.get("refused")?;
+    let reason = refused
+        .get("reason")
+        .and_then(|v| v.as_str())
+        .unwrap_or("unknown");
+    let missing: Vec<&str> = refused
+        .get("missing")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|v| v.as_str()).collect())
+        .unwrap_or_default();
+    Some(if missing.is_empty() {
+        format!("(refused by the trust gate: {reason})")
+    } else {
+        format!(
+            "(refused by the trust gate: {reason}; missing: {})",
+            missing.join(", ")
+        )
+    })
 }
 
 /// Print one envelope as a numbered block (one ts/from header, then
@@ -245,6 +278,9 @@ fn print_envelope(idx: usize, m: &serde_json::Value) {
         .and_then(|v| v.as_str())
         .unwrap_or("(no message)");
     println!("  [{idx}]  {ts}  ←  {from}");
+    if let Some(note) = refusal_line(m) {
+        println!("        {note}");
+    }
     for line in msg.lines() {
         println!("        {line}");
     }
@@ -334,7 +370,12 @@ fn inbox_all(
             let ts = v.get("ts").and_then(|x| x.as_str()).unwrap_or("?");
             let from = v.get("from").and_then(|x| x.as_str()).unwrap_or("?");
             let msg = v.get("message").and_then(|x| x.as_str()).unwrap_or("?");
-            println!("[{ts}] {from}: {msg}");
+            match refusal_line(v) {
+                // On the header line: a multi-line body would otherwise push the
+                // note past the end of what a reader scans.
+                Some(note) => println!("[{ts}] {from} {note}: {msg}"),
+                None => println!("[{ts}] {from}: {msg}"),
+            }
         }
     }
     println!();
@@ -522,6 +563,9 @@ fn print_tagged_envelope(recipient: &str, m: &serde_json::Value) {
         .and_then(|v| v.as_str())
         .unwrap_or("(no message)");
     println!("  {ts}  →{recipient}  ←{from}");
+    if let Some(note) = refusal_line(m) {
+        println!("        {note}");
+    }
     for line in msg.lines() {
         println!("        {line}");
     }
@@ -898,6 +942,43 @@ mod tests {
         let refused = msgs[1].get("refused").expect("expected refused field");
         assert_eq!(refused["reason"], "missing_trust");
         assert_eq!(refused["missing"], serde_json::json!(["vatta"]));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn refusal_line_names_the_reason_and_missing_qualities() {
+        let m = serde_json::json!({
+            "message": "m",
+            "refused": {"reason": "missing_trust", "missing": ["vatta", "noCatthana"]}
+        });
+        assert_eq!(
+            refusal_line(&m).as_deref(),
+            Some("(refused by the trust gate: missing_trust; missing: vatta, noCatthana)")
+        );
+        let no_list = serde_json::json!({"refused": {"reason": "unknown_sender"}});
+        assert_eq!(
+            refusal_line(&no_list).as_deref(),
+            Some("(refused by the trust gate: unknown_sender)")
+        );
+        assert!(refusal_line(&serde_json::json!({"message": "m"})).is_none());
+    }
+
+    #[test]
+    fn clear_also_empties_the_refusal_sidecar() {
+        let root = setup("clear-sidecar");
+        write_inbox(
+            &root,
+            &[r#"{"ts":"t1","from":"agent-x","to":"agent-alpha","message":"no"}"#],
+        );
+        let inbox = root.join("agents/agent-alpha/.bwoc/inbox.jsonl");
+        write_refusals(&root, &[r#"{"envelopeOffset":0,"reason":"missing_trust"}"#]);
+        let sidecar = inbox.with_file_name("inbox.refusals.jsonl");
+        assert!(sidecar.exists());
+
+        clear_inbox(&inbox, 1, true).unwrap();
+
+        assert_eq!(std::fs::read_to_string(&inbox).unwrap(), "");
+        assert_eq!(std::fs::read_to_string(&sidecar).unwrap(), "");
         let _ = fs::remove_dir_all(&root);
     }
 
