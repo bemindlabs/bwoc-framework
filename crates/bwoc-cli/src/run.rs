@@ -8,7 +8,7 @@
 //!
 //! | Backend     | Command                                                  | Headless? |
 //! |-------------|----------------------------------------------------------|-----------|
-//! | `claude`    | `claude -p "<task>"`                                     | Real       |
+//! | `claude`    | `claude -p -- "<task>"`                                  | Real       |
 //! | `copilot`   | `copilot -p "<task>" --no-ask-user`                      | Real       |
 //! | `codex`     | `codex exec --skip-git-repo-check --color never --sandbox workspace-write -- "<task>"` | Real |
 //! | `grok`      | `grok --sandbox workspace [--effort <lvl>] -p "<task>"`  | Real       |
@@ -135,6 +135,11 @@ pub enum RunError {
          headless invocation is not yet supported for this backend"
     )]
     HeadlessUnsupported { backend: String },
+    #[error(
+        "backend '{backend}' would read a task starting with `-` as an option; \
+         start the task with a word instead"
+    )]
+    OptionLikeTask { backend: String },
     #[error(
         "bwoc-harness binary not found; install it \
          (`cargo install --path crates/bwoc-harness`) or add it to PATH"
@@ -301,7 +306,9 @@ pub fn build_command(
 ) -> Result<(String, Vec<String>), RunError> {
     match backend {
         Backend::Claude => {
-            // `claude -p "<task>"` — Claude Code's print/headless mode.
+            // `claude -p -- "<task>"` — Claude Code's print/headless mode.
+            // `--` so a task beginning with `-` is the prompt, not a flag
+            // (verified against Claude Code 2.1.348).
             let mut args = vec!["-p".to_string()];
             // Pass through the manifest's reasoningEffort as `--effort <level>`
             // (Claude Opus 4.8 effort control: low|medium|high|xhigh|max).
@@ -313,6 +320,7 @@ pub fn build_command(
                     args.push(effort);
                 }
             }
+            args.push("--".to_string());
             args.push(task.to_string());
             Ok(("claude".to_string(), args))
         }
@@ -517,8 +525,8 @@ pub fn build_command(
                     args.push(effort);
                 }
             }
-            // `-p` last with the task as its value, so a task beginning with `-`
-            // is consumed as the prompt rather than parsed as a flag.
+            // `-p` last with the task as its value. Grok 1.0.50 answers a task
+            // beginning with `-` with a usage error; it does not act on it.
             args.push("-p".to_string());
             args.push(task.to_string());
             Ok(("grok".to_string(), args))
@@ -529,7 +537,13 @@ pub fn build_command(
             // remote writes, deploys) are deliberately NOT used, nor is
             // `--skip-permissions-unsafe`. `--cwd` pins the run to the jailed
             // work dir. `-r` forwards the manifest effort. Task is the last
-            // positional.
+            // positional. Factory's docs do not say that `--` ends the options,
+            // so a task beginning with `-` is refused rather than guessed at.
+            if task.starts_with('-') {
+                return Err(RunError::OptionLikeTask {
+                    backend: "droid".to_string(),
+                });
+            }
             let mut args = vec![
                 "exec".to_string(),
                 "--auto".to_string(),
@@ -927,7 +941,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(program, "claude");
-        assert_eq!(args, ["-p", "hello world"]);
+        assert_eq!(args, ["-p", "--", "hello world"]);
     }
 
     #[test]
@@ -953,7 +967,7 @@ mod tests {
         .unwrap();
         assert_eq!(program, "claude");
         // Effort flag sits between -p and the positional task.
-        assert_eq!(args, ["-p", "--effort", "max", "do it"]);
+        assert_eq!(args, ["-p", "--effort", "max", "--", "do it"]);
     }
 
     #[test]
@@ -1021,6 +1035,16 @@ mod tests {
             ["exec", "--auto", "low", "--cwd", wd.as_str(), "task"]
         );
         assert_no_bypass(&args);
+    }
+
+    #[test]
+    fn option_like_task_never_becomes_a_flag() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let build = |b| build_command(b, tmp.path(), tmp.path(), "--version", "m");
+        let (_, args) = build(Backend::Claude).unwrap();
+        assert_eq!(args, ["-p", "--", "--version"]);
+        let err = build(Backend::Droid).unwrap_err();
+        assert!(matches!(err, RunError::OptionLikeTask { ref backend } if backend == "droid"));
     }
 
     #[test]
@@ -1216,7 +1240,7 @@ mod tests {
         let captured_args = runner.captured_args.borrow().clone().unwrap();
 
         assert_eq!(prog, "claude");
-        assert_eq!(captured_args, ["-p", "write a hello world"]);
+        assert_eq!(captured_args, ["-p", "--", "write a hello world"]);
         assert_eq!(result.output, "agent output here");
         assert_eq!(result.exit_code, 0);
         assert_eq!(result.backend, "claude");

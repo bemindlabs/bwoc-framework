@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Security
+
+- **A team id can no longer point outside `.bwoc/teams/`.** An id such as `../../../x` let `bwoc team create` write a `.toml` file outside the workspace, and let `bwoc team retire` delete an existing `x.toml` and the directory `x` beside it. `bwoc task plan` and `bwoc council propose --team` could read there. A team file whose own `id` is a path is now treated as malformed.
+- **`bwoc council propose --id` refuses a path.** Such an id could overwrite a `.json` file outside `.bwoc/council/`.
+- **`bwoc run` no longer lets Claude read a task as an option.** A task such as `--task=--version` was taken as a flag; it now follows `--`. For Droid, whose docs do not mention `--`, a task that starts with `-` is refused.
+
 ### Changed
 
 - **The agent template's start-up files are shorter and match what the code does.** `AGENTS.md` goes from 15.2 KB to 12.6 KB: the placeholder table (which `bwoc new` turned into rows of substituted values), the incarnation checklist and the copied config block are gone. Section numbers and the specification version (3.0) are unchanged. Agents are no longer asked to write session metrics by hand: harness task runs write them, and chat, headless and other backends' sessions now leave no record. The trust section now says that `from user` does not prove a message is from the operator. Existing agents keep their own copy.
