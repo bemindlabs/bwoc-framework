@@ -72,7 +72,7 @@ Backward compatibility: reader เก่าที่ parse envelope เป็น
 
 | ค่า `from` | ความหมาย | Trust gate |
 |---|---|---|
-| `"user"` | มนุษย์ผู้ใช้งาน (`bwoc send` default) | ผ่านเสมอ (ผู้รับปฏิเสธ user ไม่ได้) |
+| `"user"` | ไม่ได้ระบุผู้ส่ง (ค่าเริ่มต้นของ `bwoc send`) ปกติคือผู้ใช้ที่เป็นมนุษย์ แต่ไม่มีการยืนยันตัวตน agent ตัวใดก็ส่งได้ | ผ่าน gate เสมอ ซึ่งไม่ได้พิสูจน์ว่าใครเป็นผู้ส่ง ดู `AGENTS.md` §5.3 |
 | `"agent-<name>"` | agent อื่นในเดียวกัน workspace | อยู่ภายใต้ `requiredTrust` ของผู้รับเมื่อ gating เปิด |
 | อื่นๆ | สงวนไว้สำหรับ identity source ในอนาคต (signed external sender ฯลฯ) | ถูกปฏิเสธด้วย `reason: "unknown_sender"` |
 

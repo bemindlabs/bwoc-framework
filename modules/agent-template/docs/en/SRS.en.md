@@ -39,7 +39,7 @@ What the framework enforces today. *Convention* means the agent is expected to f
 
 | FR group | Status | Enforced by / gap |
 |---|---|---|
-| FR-1 Persona & identity | Partial | `bwoc new` fills `AGENTS.md` §1 and `persona/README.md`; the `persona/`, `mindsets/`, `skills/` slots are never loaded into the prompt |
+| FR-1 Persona & identity | Partial | `bwoc new` fills `AGENTS.md` §1 and `persona/README.md`; harness chat and headless sessions load a condensed `persona/` and `mindsets/`; vendor CLIs load neither, and no backend loads `skills/` |
 | FR-2 Goal setting & task log | Not enforced | Four-Noble-Truths cycle and `task-log.jsonl` are conventions; `bwoc check` only warns when the log is missing |
 | FR-3 Inter-agent communication | Partial | `bwoc send` / inbox messaging exists; `capabilities.md` is not parsed; message quality and bilingual parity are review rules |
 | FR-4 Worktree & commit discipline | Partial | Harness sandbox confines tools to the worktree and guardrails block force-push / `--no-verify`; worktree-per-task, no-stash and rebase-only are conventions |
