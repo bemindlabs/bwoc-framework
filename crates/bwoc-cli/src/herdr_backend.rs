@@ -620,7 +620,7 @@ mod tests {
     #[cfg(unix)]
     mod socket {
         use super::*;
-        use crate::herdr::tests::fake_server;
+        use crate::herdr::tests::{TEST_BUDGET, fake_server};
         use std::sync::{Arc, Mutex};
 
         type Log = Arc<Mutex<Vec<(String, Value)>>>;
@@ -648,12 +648,7 @@ mod tests {
         }
 
         fn backend(sock: PathBuf) -> HerdrBackend {
-            HerdrBackend::new(
-                Some(sock),
-                false,
-                Some(PathBuf::from("/ws")),
-                Duration::from_secs(2),
-            )
+            HerdrBackend::new(Some(sock), false, Some(PathBuf::from("/ws")), TEST_BUDGET)
         }
 
         fn methods(log: &Log) -> Vec<String> {
