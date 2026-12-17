@@ -28,6 +28,7 @@
 //!
 //! Opt-in: `BWOC_WARM=1`. Off by default (announce/wake behaviour is unchanged).
 
+use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -411,10 +412,12 @@ impl Drop for WarmHarness {
 /// as an `OsStr` so a non-UTF8 path survives.
 fn complete_command(bwoc: &Path, team: &str, task: &str, self_id: &str, root: &Path) -> Command {
     let mut cmd = Command::new(bwoc);
-    cmd.args(["task", "complete", "--as", self_id])
-        .arg("--workspace")
-        .arg(root)
-        .args(["--", team, task]);
+    cmd.arg("task")
+        .arg("complete")
+        .arg(format!("--as={self_id}"));
+    let mut workspace_arg = OsString::from("--workspace=");
+    workspace_arg.push(root.as_os_str());
+    cmd.arg(workspace_arg).args(["--", team, task]);
     cmd
 }
 
@@ -516,10 +519,8 @@ mod tests {
             [
                 OsStr::new("task"),
                 OsStr::new("complete"),
-                OsStr::new("--as"),
-                OsStr::new("agent-x"),
-                OsStr::new("--workspace"),
-                OsStr::new("/ws"),
+                OsStr::new("--as=agent-x"),
+                OsStr::new("--workspace=/ws"),
                 OsStr::new("--"),
                 OsStr::new("squad"),
                 OsStr::new("--help"),

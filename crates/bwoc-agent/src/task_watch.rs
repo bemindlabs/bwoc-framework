@@ -14,6 +14,7 @@
 //! the pure functions in `bwoc_core::team` (which stays IO-free).
 
 use std::collections::HashSet;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use bwoc_core::team::{self, TaskState, Team};
@@ -129,10 +130,9 @@ impl TaskWatch {
         let Some(root) = &self.workspace_root else {
             return;
         };
-        let root_str = root.to_string_lossy().to_string();
         // Resolve `bwoc` as a sibling of the running agent, not a stale PATH copy.
         let result = std::process::Command::new(bwoc_core::exec::binary_or_name("bwoc"))
-            .args(claim_args(team, task, &self.agent_id, &root_str))
+            .args(claim_args(team, task, &self.agent_id, root.as_os_str()))
             .output();
         match result {
             Ok(o) if o.status.success() => {
@@ -240,23 +240,25 @@ fn wake_session(agent_id: &str, team: &str, task: &str, title: &str) {
         .status();
 }
 
-/// argv for `bwoc task claim`. Every option comes first and the ids follow
-/// `--`, so a team or task id that starts with `-` is read as an id.
-fn claim_args(team: &str, task: &str, agent: &str, workspace: &str) -> Vec<String> {
-    [
-        "task",
-        "claim",
-        "--as",
-        agent,
-        "--workspace",
-        workspace,
-        "--",
-        team,
-        task,
-    ]
-    .into_iter()
-    .map(str::to_string)
-    .collect()
+/// argv for `bwoc task claim`. Every option comes first, each with its value
+/// attached by `=`, and the ids follow `--`. A team, task or agent id that
+/// starts with `-` is then read as a value, not as an option. The workspace
+/// stays an `OsStr` so a path that is not valid UTF-8 survives.
+fn claim_args(team: &str, task: &str, agent: &str, workspace: &OsStr) -> Vec<OsString> {
+    let mut args: Vec<OsString> = vec![
+        OsString::from("task"),
+        OsString::from("claim"),
+        OsString::from(format!("--as={agent}")),
+    ];
+    let mut workspace_arg = OsString::from("--workspace=");
+    workspace_arg.push(workspace);
+    args.push(workspace_arg);
+    args.extend([
+        OsString::from("--"),
+        OsString::from(team),
+        OsString::from(task),
+    ]);
+    args
 }
 
 #[cfg(test)]
@@ -265,16 +267,15 @@ mod tests {
 
     #[test]
     fn claim_ids_follow_double_dash() {
-        let args = claim_args("squad", "--help", "agent-pi", "/ws");
+        let args = claim_args("squad", "--help", "-pi", OsStr::new("/ws"));
+        let args: Vec<&str> = args.iter().map(|a| a.to_str().unwrap()).collect();
         assert_eq!(
             args,
             [
                 "task",
                 "claim",
-                "--as",
-                "agent-pi",
-                "--workspace",
-                "/ws",
+                "--as=-pi",
+                "--workspace=/ws",
                 "--",
                 "squad",
                 "--help"
