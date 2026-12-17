@@ -1015,7 +1015,7 @@ mod tests {
             Some(sock),
             false,
             None,
-            std::time::Duration::from_secs(2),
+            crate::herdr::tests::FAKE_SERVER_BUDGET,
         );
         notify_pane(&b, "agent-ji", "agent-pi", "msg-1", "hello");
         let log = log.lock().unwrap();
