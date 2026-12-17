@@ -125,8 +125,11 @@ user_text = extract_text(user_msg.get("content", ""))
 
 # Marker written by bwoc send notify_tmux:
 #   [bwoc inbox msg-XXXX from <sender>] <message>
-marker = re.search(
-    r"\[bwoc inbox (msg-[0-9A-Za-z._-]+) from ([a-z0-9][a-z0-9-]*)",
+# Anchored: the marker starts the prompt. A match anywhere else is a quoted
+# copy (a pasted log line, a file, another agent's text) and must not make the
+# reply go to that sender.
+marker = re.match(
+    r"\s*\[bwoc inbox (msg-[0-9A-Za-z._-]+) from ([a-z0-9][a-z0-9-]*)",
     user_text,
 )
 if not marker:
