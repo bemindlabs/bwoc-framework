@@ -19,18 +19,16 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 - **The herdr tests no longer fail on a loaded machine.** Each fake-server round trip had a two-second budget, which a run of more than a thousand parallel tests on a busy CI runner sometimes exceeded, failing a different test each time. The tests now use a named thirty-second budget; the production default is unchanged. Test-only.
 - **`bwoc inbox` shows which messages the trust gate refused.** The refusal is recorded in a sidecar file and was visible only with `--json`, so a human reading the inboxes saw a refused request as an ordinary one. `bwoc inbox --clear` now clears that sidecar with the inbox, since its records are keyed by byte offset.
+- **New agents no longer get a blank scope.** Without `--scope` / `--out-of-scope`, `bwoc new` now writes that the scope is not declared and that the agent should ask.
+- **Template claims that were wrong:** `persona/` and `mindsets/` are loaded (condensed) in harness chat and headless sessions; the threat-model path existed under another name; harness task runs write `session-metrics.jsonl` in the working directory; not every backend blocks `rm -rf` of the repository root.
+- **`bwoc doc new retrospectives` now finds the metrics the harness writes.** It read only `metrics/` folders, while the harness writes `session-metrics.jsonl` directly in its working directory (the workspace root or an agent's folder).
 
 ### Changed
 
 - **The agent template's start-up files are shorter and match what the code does.** `AGENTS.md` goes from 15.2 KB to 12.6 KB: the placeholder table (which `bwoc new` turned into rows of substituted values), the incarnation checklist and the copied config block are gone. Section numbers and the specification version (3.0) are unchanged. Agents are no longer asked to write session metrics by hand: harness task runs write them, and chat, headless and other backends' sessions now leave no record. The trust section now says that `from user` does not prove a message is from the operator. Existing agents keep their own copy.
 - **`bwoc new` no longer copies framework reference docs into each agent.** Markdown per agent goes from 387 KB in 35 files (3.17.1) to 135 KB in 15. Left out: the template's `README.md`, the Thai translations, the examples, and the specs `AGENTS.md` does not use. They stay in `modules/agent-template/`. A file you changed or added in your own template is always copied, and a template with its own `AGENTS.md` is copied whole.
 - **`bwoc init` writes shorter READMEs** (2.8 KB to 0.7 KB in total), and their guide link now works outside the framework repository.
-
-### Fixed
-
-- **New agents no longer get a blank scope.** Without `--scope` / `--out-of-scope`, `bwoc new` now writes that the scope is not declared and that the agent should ask.
-- **Template claims that were wrong:** `persona/` and `mindsets/` are loaded (condensed) in harness chat and headless sessions; the threat-model path existed under another name; harness task runs write `session-metrics.jsonl` in the working directory; not every backend blocks `rm -rf` of the repository root.
-- **`bwoc doc new retrospectives` now finds the metrics the harness writes.** It read only `metrics/` folders, while the harness writes `session-metrics.jsonl` directly in its working directory (the workspace root or an agent's folder).
+- **CI runs are cheaper and bounded.** A push to a pull request cancels that pull request's superseded run; pushes queue instead of cancelling the run in progress. Each Rust job caches its own cargo build, every job has a time limit, and a second release run for a tag waits instead of racing the first for the same assets.
 
 ## [v2026.10.14-1] — 2026-10-14 — 3.17.1
 
