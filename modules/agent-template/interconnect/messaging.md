@@ -151,11 +151,12 @@ Two-step submission (text → 200 ms → Enter) is required: a single `send-keys
 
 1. Loop-guards on `stop_hook_active`.
 2. Walks up from `cwd` to find this agent's `config.manifest.json` and reads `agentId`.
-3. Scans the transcript for the most recent user message and matches the marker regex `\[bwoc inbox (msg-[\w.-]+) from ([\w-]+)\]` **at the start of it**. A marker quoted further in — a pasted log line, a file, another agent's text — is data, not a request, and sends no reply.
+3. Scans the transcript for the most recent user message **that carried text** (after a tool call the latest user event is the tool result) and matches `\s*\[bwoc inbox (msg-[0-9A-Za-z._-]+) from ([a-z0-9][a-z0-9-]*)` **at the start of it**. A marker quoted further in — a pasted log line, a file, another agent's text — is data, not a request, and sends no reply.
+   It then looks for that `messageId` from that sender in this agent's own `.bwoc/inbox.jsonl`, and sends nothing when it is absent.
 4. Collects the most recent assistant text after that user prompt (caps at 4000 chars).
 5. Shells out to `bwoc send --from <self> --reply-to <id> --no-wakeup <sender> "<reply>"`.
 
-Skips silently when: marker absent or not at the start, sender is `user`, manifest unreadable, or no assistant text was produced. Failure of the `bwoc send` invocation is suppressed (`|| true` in the wrapper) — the hook never blocks Claude Code's turn completion.
+Skips silently when: marker absent or not at the start, the id is not in this agent's inbox from that sender, sender is `user`, manifest unreadable, or no assistant text was produced. Failure of the `bwoc send` invocation is suppressed (`|| true` in the wrapper) — the hook never blocks Claude Code's turn completion.
 
 ### Backend neutrality
 

@@ -150,11 +150,12 @@ Convention: codename `agent-<x>` แมปไปยัง tmux session `<x>` Ope
 
 1. Loop-guard ด้วย `stop_hook_active`
 2. เดินขึ้นจาก `cwd` หา `config.manifest.json` ของ agent ตัวเอง อ่าน `agentId`
-3. Scan transcript หา user message ล่าสุด แล้ว match regex `\[bwoc inbox (msg-[\w.-]+) from ([\w-]+)\]` **ที่ต้นข้อความเท่านั้น** ถ้า marker อยู่กลางข้อความ (log ที่แปะมา ไฟล์ หรือข้อความของ agent อื่น) ถือเป็นข้อมูล ไม่ใช่คำขอ และจะไม่ส่ง reply
+3. Scan transcript หา user message ล่าสุด **ที่มีข้อความ** (หลังเรียก tool แล้ว user event ล่าสุดคือ tool result) แล้ว match `\s*\[bwoc inbox (msg-[0-9A-Za-z._-]+) from ([a-z0-9][a-z0-9-]*)` **ที่ต้นข้อความเท่านั้น** ถ้า marker อยู่กลางข้อความ (log ที่แปะมา ไฟล์ หรือข้อความของ agent อื่น) ถือเป็นข้อมูล ไม่ใช่คำขอ และจะไม่ส่ง reply
+   จากนั้นตรวจว่า `messageId` นั้นมาจากผู้ส่งคนนั้นจริงใน `.bwoc/inbox.jsonl` ของ agent เอง ถ้าไม่พบจะไม่ส่ง
 4. รวบ assistant text ล่าสุดหลัง user prompt ที่ทำเครื่องหมาย (cap 4000 ตัวอักษร)
 5. Shell ออกไป `bwoc send --from <self> --reply-to <id> --no-wakeup <sender> "<reply>"`
 
-ข้ามเงียบๆ เมื่อ: ไม่มี marker หรือ marker ไม่ได้อยู่ที่ต้นข้อความ, sender เป็น `user`, อ่าน manifest ไม่ได้, หรือไม่มี assistant text การ fail ของ `bwoc send` ถูกเก็บไว้ (`|| true` ใน wrapper) — hook ไม่บล็อกการจบ turn ของ Claude Code
+ข้ามเงียบๆ เมื่อ: ไม่มี marker หรือ marker ไม่ได้อยู่ที่ต้นข้อความ, ไม่พบ id นั้นจากผู้ส่งคนนั้นใน inbox ของตัวเอง, sender เป็น `user`, อ่าน manifest ไม่ได้, หรือไม่มี assistant text การ fail ของ `bwoc send` ถูกเก็บไว้ (`|| true` ใน wrapper) — hook ไม่บล็อกการจบ turn ของ Claude Code
 
 ### Backend neutrality
 
