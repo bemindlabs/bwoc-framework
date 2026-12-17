@@ -136,7 +136,7 @@ pub enum RunError {
     )]
     HeadlessUnsupported { backend: String },
     #[error(
-        "backend '{backend}' would read a task starting with `-` as an option; \
+        "backend '{backend}' may read a task starting with `-` as an option; \
          start the task with a word instead"
     )]
     OptionLikeTask { backend: String },
@@ -448,6 +448,13 @@ pub fn build_command(
             // than hanging the run. The permissive `--allow-all-tools` is
             // deliberately NOT passed — GitHub's own guidance scopes it to
             // sandboxed/container environments (matches our fail-safe posture).
+            // Copilot's docs do not say that `--` ends the options, so a task
+            // beginning with `-` is refused rather than guessed at.
+            if task.starts_with('-') {
+                return Err(RunError::OptionLikeTask {
+                    backend: "copilot".to_string(),
+                });
+            }
             Ok((
                 "copilot".to_string(),
                 vec![
@@ -1061,12 +1068,12 @@ mod tests {
             (Backend::Droid, "droid"),
             (Backend::Qodercli, "qodercli"),
             (Backend::Mastracode, "mastracode"),
+            (Backend::Copilot, "copilot"),
         ] {
-            let err = build(backend).unwrap_err();
-            assert!(
-                matches!(err, RunError::OptionLikeTask { ref backend } if backend == name),
-                "{name} accepted an option-like task"
-            );
+            match build(backend) {
+                Err(RunError::OptionLikeTask { backend }) => assert_eq!(backend, name),
+                other => panic!("{name}: expected OptionLikeTask, got {other:?}"),
+            }
         }
     }
 
