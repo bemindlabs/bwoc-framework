@@ -12,6 +12,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - **`bwoc council propose --id` refuses a path.** Such an id could overwrite a `.json` file outside `.bwoc/council/`.
 - **`bwoc run` no longer lets Claude read a task as an option.** A task such as `--task=--version` was taken as a flag; it now follows `--`. For Droid, whose docs do not mention `--`, a task that starts with `-` is refused.
 - **The daemon can no longer take a team or task id for an option.** Its `bwoc task claim` and `bwoc task complete` calls passed the ids before the options, so an id such as `--help` made `bwoc` print help and exit 0, which the daemon read as success. Options now come first and the ids follow `--`.
+- **`bwoc run` refuses an option-like task for Copilot, Qoder and Mastra Code too.** Their docs do not say that `--` ends the options, so a task beginning with `-` is refused instead of being passed where it could be read as a flag, as `droid` already did.
+
+### Fixed
+
+- **The herdr tests no longer fail on a loaded machine.** Each fake-server round trip had a two-second budget, which a run of more than a thousand parallel tests on a busy CI runner sometimes exceeded, failing a different test each time. The tests now use a named thirty-second budget; the production default is unchanged. Test-only.
 
 ### Changed
 

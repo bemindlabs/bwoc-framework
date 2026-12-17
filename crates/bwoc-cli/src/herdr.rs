@@ -367,6 +367,19 @@ fn parse_response(line: &[u8], id: &str) -> Option<Value> {
 pub(crate) mod tests {
     use super::*;
 
+    /// Budget for one fake-server round trip in tests. Generous on purpose: a
+    /// run executes over a thousand tests in parallel, and the calls under
+    /// test take milliseconds there, so a short budget measures runner load
+    /// rather than the code. Named apart from `sessions`' own test-budget
+    /// override.
+    #[cfg(unix)]
+    pub(crate) const FAKE_SERVER_BUDGET: Duration = Duration::from_secs(30);
+    /// How long the fake server holds a connection open when a test asks for
+    /// no reply. Longer than the 150 ms budget the timeout test uses, so that
+    /// test sees a timeout rather than an EOF.
+    #[cfg(unix)]
+    pub(crate) const FAKE_SERVER_HOLD: Duration = Duration::from_secs(2);
+
     #[test]
     fn socket_resolution_order() {
         let home = Some(PathBuf::from("/home/u"));
@@ -481,7 +494,7 @@ pub(crate) mod tests {
                         let _ = conn.write_all(b"\n");
                     }
                     // Never reply: hold the connection open past the budget.
-                    None => std::thread::sleep(Duration::from_secs(2)),
+                    None => std::thread::sleep(FAKE_SERVER_HOLD),
                 }
             }
         });
@@ -502,7 +515,7 @@ pub(crate) mod tests {
                 ]}}}}"#
             ).replace('\n', ""))
         });
-        let c = Client::new(sock, Duration::from_secs(2));
+        let c = Client::new(sock, FAKE_SERVER_BUDGET);
         let agents = c.agent_list().unwrap();
         assert_eq!(agents.len(), 3, "malformed element skipped");
         assert_eq!(agents[0].status, AgentStatus::Blocked);
@@ -522,7 +535,7 @@ pub(crate) mod tests {
                 r#"{{"id":"{id}","result":{{"type":"pane_process_info","process_info":{{"pane_id":"w1:p1","shell_pid":10,"foreground_process_group_id":20,"foreground_processes":[{{"pid":20,"name":"claude"}},{{"pid":21,"name":"node","cwd":"/x"}}]}}}}}}"#
             ))
         });
-        let c = Client::new(sock, Duration::from_secs(2));
+        let c = Client::new(sock, FAKE_SERVER_BUDGET);
         let mut pids = c.pane_foreground_pids("w1:p1").unwrap();
         pids.sort_unstable();
         assert_eq!(pids, vec![20, 20, 21]);
@@ -590,7 +603,7 @@ pub(crate) mod tests {
     fn connect_within_reaches_a_live_listener() {
         let (_dir, sock) =
             fake_server(|_, _, id| Some(format!(r#"{{"id":"{id}","result":{{}}}}"#)));
-        assert!(connect_within(&sock, Duration::from_secs(2)).is_some());
+        assert!(connect_within(&sock, FAKE_SERVER_BUDGET).is_some());
     }
 
     #[cfg(unix)]
