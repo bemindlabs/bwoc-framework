@@ -13,6 +13,13 @@ on:
 permissions:
   contents: read
 
+# One run per branch. A new push to a PR cancels its own superseded run (the
+# only run anyone reads is the latest one); a push to `main` queues instead, so
+# a merge is never left without a completed run to look at.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Forward-compat for the Node 24 cutover (2026-06-02). `actions/checkout@v6`
 # runs on Node 24 natively; the env below forces any other JS actions still
 # defaulting to Node 20 (unsupported 2026-09-16) onto Node 24, so the
@@ -35,6 +42,7 @@ jobs:
   fence-guard:
     name: deferred-control fence
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
       - run: bash scripts/check-deferred-fence.sh
@@ -45,9 +53,11 @@ jobs:
   quality:
     name: fmt + clippy
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
         with:
           components: rustfmt, clippy
       - run: cargo fmt --all -- --check
@@ -68,6 +78,7 @@ jobs:
   build-and-test:
     name: build + test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -75,6 +86,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - run: cargo build --workspace --verbose
       # t17 — bwoc-harness is excluded here and run serially below: under a
       # multi-threaded test runner its fork-based tests race in two ways —
@@ -123,10 +135,12 @@ jobs:
   t9-cgroup-selfdelegate:
     name: t9 cgroup pids.max (self-delegate, best-effort)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     continue-on-error: true
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - name: Probe cgroup v2 + attempt self-delegation, then run the t9 arm
         run: |
           set -x
@@ -151,6 +165,7 @@ jobs:
   t9-cgroup-privileged:
     name: t9 cgroup pids.max (privileged container — PRIMARY proof)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     container:
       image: rust:1
       # `--privileged` gives a writable cgroup v2 fs.

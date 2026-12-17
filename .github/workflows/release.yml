@@ -27,10 +27,16 @@ on:
 permissions:
   contents: write # create / upload to the GitHub Release; push the formula branch
 
+# A tag is published once. A second run for the same tag queues behind the
+# first instead of racing it for the release assets.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 # Forward-compat for the Node 24 cutover (2026-06-02). `actions/checkout@v6`
-# runs on Node 24 natively; `softprops/action-gh-release@v2` still defaults to
-# Node 20 (unsupported 2026-09-16), so the env below forces it onto Node 24,
-# keeping the deprecation banner gone through the cutover window.
+# runs on Node 24 natively, and this workflow uses no other JS action outside
+# the Pages set, so the env below only guards any action added later that still
+# defaults to Node 20 (unsupported 2026-09-16).
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   # Force HTTP/1.1 + retry for crates.io fetches — avoids the intermittent
@@ -47,6 +53,7 @@ jobs:
   create-release:
     name: create release shell
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
       # A tag dated far from the day it is cut cannot be corrected afterwards:
@@ -80,6 +87,7 @@ jobs:
 
   build:
     name: build ${{ matrix.target }} (${{ matrix.os }})
+    timeout-minutes: 45
     needs: create-release
     runs-on: ${{ matrix.os }}
     strategy:
@@ -192,6 +200,7 @@ jobs:
     name: bump Homebrew formula
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
