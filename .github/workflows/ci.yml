@@ -13,9 +13,12 @@ on:
 permissions:
   contents: read
 
-# One run per branch. A new push to a PR cancels its own superseded run (the
-# only run anyone reads is the latest one); a push to `main` queues instead, so
-# a merge is never left without a completed run to look at.
+# One run per branch. A new push to a PR cancels its superseded run (only the
+# latest one is worth reading). A push — to `main` or to `feat/phase5-**` —
+# queues instead of cancelling the run in progress, so a merged commit is never
+# left with a cancelled run in place of the one that was testing it. GitHub
+# keeps one pending run per group, so if two pushes arrive while a run is in
+# progress, the older pending one is replaced by the newer.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -57,9 +60,9 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
         with:
           components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # Phase 5 t7a — the red-team bin + sandbox_escape suite live behind the

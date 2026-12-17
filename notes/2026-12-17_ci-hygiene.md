@@ -14,7 +14,7 @@ Cheaper, bounded, and serialised where it matters.
 
 - **Cancel only pull requests.** A cancelled `main` run leaves a merge looking untested; a queued one is cheap.
 - **Never cancel a release.** The matrix attaches assets to a release that already exists; two concurrent runs would fight over the same names.
-- **Cache, do not build on runners that do not build.** The privileged t9 job runs in the `rust:1` container without a toolchain step, so it gets no cache.
+- **The privileged t9 job gets no cache.** It runs in the `rust:1` container, where `actions/checkout` and `dtolnay/rust-toolchain` are not the toolchain the job compiles with, and wiring `rust-cache` into a container job was not checked. It compiles cold on purpose rather than by assumption.
 
 ## Status / deferred
 
