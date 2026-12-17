@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Fixed
 
 - **The herdr tests no longer fail on a loaded machine.** Each fake-server round trip had a two-second budget, which a run of more than a thousand parallel tests on a busy CI runner sometimes exceeded, failing a different test each time. The tests now use a named thirty-second budget; the production default is unchanged. Test-only.
+- **`bwoc inbox` shows which messages the trust gate refused.** The refusal is recorded in a sidecar file and was visible only with `--json`, so a human reading the inboxes saw a refused request as an ordinary one. `bwoc inbox --clear` now clears that sidecar with the inbox, since its records are keyed by byte offset.
 
 ### Changed
 
