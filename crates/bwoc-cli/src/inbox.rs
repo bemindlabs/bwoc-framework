@@ -231,6 +231,15 @@ fn clear_inbox(inbox_path: &std::path::Path, count: usize, yes: bool) -> Result<
         .write(true)
         .truncate(true)
         .open(inbox_path)?;
+    // Clear the refusal sidecar too: its records are keyed by byte offset in
+    // this file, so a kept record would label a later message at that offset.
+    let refusals_path = inbox_path.with_file_name("inbox.refusals.jsonl");
+    if refusals_path.exists() {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(&refusals_path)?;
+    }
     println!("Cleared {count} message(s) from {}.", inbox_path.display());
     Ok(())
 }
@@ -362,7 +371,9 @@ fn inbox_all(
             let from = v.get("from").and_then(|x| x.as_str()).unwrap_or("?");
             let msg = v.get("message").and_then(|x| x.as_str()).unwrap_or("?");
             match refusal_line(v) {
-                Some(note) => println!("[{ts}] {from}: {msg}  {note}"),
+                // On the header line: a multi-line body would otherwise push the
+                // note past the end of what a reader scans.
+                Some(note) => println!("[{ts}] {from} {note}: {msg}"),
                 None => println!("[{ts}] {from}: {msg}"),
             }
         }
@@ -950,6 +961,25 @@ mod tests {
             Some("(refused by the trust gate: unknown_sender)")
         );
         assert!(refusal_line(&serde_json::json!({"message": "m"})).is_none());
+    }
+
+    #[test]
+    fn clear_also_empties_the_refusal_sidecar() {
+        let root = setup("clear-sidecar");
+        write_inbox(
+            &root,
+            &[r#"{"ts":"t1","from":"agent-x","to":"agent-alpha","message":"no"}"#],
+        );
+        let inbox = root.join("agents/agent-alpha/.bwoc/inbox.jsonl");
+        write_refusals(&root, &[r#"{"envelopeOffset":0,"reason":"missing_trust"}"#]);
+        let sidecar = inbox.with_file_name("inbox.refusals.jsonl");
+        assert!(sidecar.exists());
+
+        clear_inbox(&inbox, 1, true).unwrap();
+
+        assert_eq!(std::fs::read_to_string(&inbox).unwrap(), "");
+        assert_eq!(std::fs::read_to_string(&sidecar).unwrap(), "");
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
