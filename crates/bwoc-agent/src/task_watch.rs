@@ -132,16 +132,7 @@ impl TaskWatch {
         let root_str = root.to_string_lossy().to_string();
         // Resolve `bwoc` as a sibling of the running agent, not a stale PATH copy.
         let result = std::process::Command::new(bwoc_core::exec::binary_or_name("bwoc"))
-            .args([
-                "task",
-                "claim",
-                team,
-                task,
-                "--as",
-                &self.agent_id,
-                "--workspace",
-                root_str.as_str(),
-            ])
+            .args(claim_args(team, task, &self.agent_id, &root_str))
             .output();
         match result {
             Ok(o) if o.status.success() => {
@@ -249,9 +240,47 @@ fn wake_session(agent_id: &str, team: &str, task: &str, title: &str) {
         .status();
 }
 
+/// argv for `bwoc task claim`. Every option comes first and the ids follow
+/// `--`, so a team or task id that starts with `-` is read as an id.
+fn claim_args(team: &str, task: &str, agent: &str, workspace: &str) -> Vec<String> {
+    [
+        "task",
+        "claim",
+        "--as",
+        agent,
+        "--workspace",
+        workspace,
+        "--",
+        team,
+        task,
+    ]
+    .into_iter()
+    .map(str::to_string)
+    .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn claim_ids_follow_double_dash() {
+        let args = claim_args("squad", "--help", "agent-pi", "/ws");
+        assert_eq!(
+            args,
+            [
+                "task",
+                "claim",
+                "--as",
+                "agent-pi",
+                "--workspace",
+                "/ws",
+                "--",
+                "squad",
+                "--help"
+            ]
+        );
+    }
 
     fn write_team(dir: &Path, id: &str, members: &str, tasks: &str) {
         std::fs::create_dir_all(dir.join(id)).unwrap();

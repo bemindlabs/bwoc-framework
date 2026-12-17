@@ -346,10 +346,7 @@ impl WarmHarness {
         let summary: String = reply.trim().chars().take(200).collect();
         // Build with per-arg `.arg()` so the workspace path passes as an `OsStr`
         // (a `to_string_lossy()` would corrupt a non-UTF8 path).
-        match Command::new(bwoc)
-            .args(["task", "complete", team, task, "--as", &self.self_id])
-            .arg("--workspace")
-            .arg(root)
+        match complete_command(bwoc, team, task, &self.self_id, root)
             .current_dir(&self.agent_dir)
             .output()
         {
@@ -409,9 +406,22 @@ impl Drop for WarmHarness {
     }
 }
 
+/// `bwoc task complete` with every option first and the ids after `--`, so a
+/// team or task id that starts with `-` is read as an id. The workspace goes in
+/// as an `OsStr` so a non-UTF8 path survives.
+fn complete_command(bwoc: &Path, team: &str, task: &str, self_id: &str, root: &Path) -> Command {
+    let mut cmd = Command::new(bwoc);
+    cmd.args(["task", "complete", "--as", self_id])
+        .arg("--workspace")
+        .arg(root)
+        .args(["--", team, task]);
+    cmd
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ffi::OsStr;
     use std::fs;
     use tempfile::TempDir;
 
@@ -489,5 +499,31 @@ mod tests {
         assert!(w.task_requires_plan("squad", "t1"), "t1 is plan-gated");
         assert!(!w.task_requires_plan("squad", "t2"), "t2 is not");
         assert!(!w.task_requires_plan("squad", "missing"), "unknown → false");
+    }
+
+    #[test]
+    fn complete_ids_follow_double_dash() {
+        let cmd = complete_command(
+            Path::new("bwoc"),
+            "squad",
+            "--help",
+            "agent-x",
+            Path::new("/ws"),
+        );
+        let args: Vec<_> = cmd.get_args().collect();
+        assert_eq!(
+            args,
+            [
+                OsStr::new("task"),
+                OsStr::new("complete"),
+                OsStr::new("--as"),
+                OsStr::new("agent-x"),
+                OsStr::new("--workspace"),
+                OsStr::new("/ws"),
+                OsStr::new("--"),
+                OsStr::new("squad"),
+                OsStr::new("--help"),
+            ]
+        );
     }
 }
