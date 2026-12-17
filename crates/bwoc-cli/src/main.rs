@@ -4108,6 +4108,51 @@ mod deprecation_tests {
         );
     }
 
+    /// The daemon passes task ids after `--` (see `bwoc-agent`'s `claim_args`).
+    /// Pin that shape here: a change to `Claim`/`Complete` must not make an
+    /// id such as `--help` land anywhere but the positional.
+    #[test]
+    fn task_claim_and_complete_take_ids_after_a_double_dash() {
+        match parse(&[
+            "task",
+            "claim",
+            "--as=-pi",
+            "--workspace=/w",
+            "--",
+            "--help",
+            "--task",
+        ]) {
+            Commands::Task(TaskCommand::Claim {
+                team, task, agent, ..
+            }) => {
+                assert_eq!(
+                    (team.as_str(), task.as_str(), agent.as_str()),
+                    ("--help", "--task", "-pi")
+                );
+            }
+            other => panic!("claim parsed as {other:?}"),
+        }
+        match parse(&[
+            "task",
+            "complete",
+            "--as=-pi",
+            "--workspace=/w",
+            "--",
+            "--help",
+            "--task",
+        ]) {
+            Commands::Task(TaskCommand::Complete {
+                team, task, agent, ..
+            }) => {
+                assert_eq!(
+                    (team.as_str(), task.as_str(), agent.as_str()),
+                    ("--help", "--task", "-pi")
+                );
+            }
+            other => panic!("complete parsed as {other:?}"),
+        }
+    }
+
     #[test]
     fn task_list_needs_a_team_or_all_and_filters_need_all() {
         let bad = |a: &[&str]| {
