@@ -235,6 +235,30 @@ fn clear_inbox(inbox_path: &std::path::Path, count: usize, yes: bool) -> Result<
     Ok(())
 }
 
+/// One line saying the daemon's trust gate refused this envelope, or `None`.
+/// The refusal is recorded in a sidecar (`inbox.refusals.jsonl`), so without
+/// this the human output showed a refused request as an ordinary one.
+fn refusal_line(m: &serde_json::Value) -> Option<String> {
+    let refused = m.get("refused")?;
+    let reason = refused
+        .get("reason")
+        .and_then(|v| v.as_str())
+        .unwrap_or("unknown");
+    let missing: Vec<&str> = refused
+        .get("missing")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|v| v.as_str()).collect())
+        .unwrap_or_default();
+    Some(if missing.is_empty() {
+        format!("(refused by the trust gate: {reason})")
+    } else {
+        format!(
+            "(refused by the trust gate: {reason}; missing: {})",
+            missing.join(", ")
+        )
+    })
+}
+
 /// Print one envelope as a numbered block (one ts/from header, then
 /// indented message body — multi-line aware).
 fn print_envelope(idx: usize, m: &serde_json::Value) {
@@ -245,6 +269,9 @@ fn print_envelope(idx: usize, m: &serde_json::Value) {
         .and_then(|v| v.as_str())
         .unwrap_or("(no message)");
     println!("  [{idx}]  {ts}  ←  {from}");
+    if let Some(note) = refusal_line(m) {
+        println!("        {note}");
+    }
     for line in msg.lines() {
         println!("        {line}");
     }
@@ -334,7 +361,10 @@ fn inbox_all(
             let ts = v.get("ts").and_then(|x| x.as_str()).unwrap_or("?");
             let from = v.get("from").and_then(|x| x.as_str()).unwrap_or("?");
             let msg = v.get("message").and_then(|x| x.as_str()).unwrap_or("?");
-            println!("[{ts}] {from}: {msg}");
+            match refusal_line(v) {
+                Some(note) => println!("[{ts}] {from}: {msg}  {note}"),
+                None => println!("[{ts}] {from}: {msg}"),
+            }
         }
     }
     println!();
@@ -522,6 +552,9 @@ fn print_tagged_envelope(recipient: &str, m: &serde_json::Value) {
         .and_then(|v| v.as_str())
         .unwrap_or("(no message)");
     println!("  {ts}  →{recipient}  ←{from}");
+    if let Some(note) = refusal_line(m) {
+        println!("        {note}");
+    }
     for line in msg.lines() {
         println!("        {line}");
     }
@@ -899,6 +932,24 @@ mod tests {
         assert_eq!(refused["reason"], "missing_trust");
         assert_eq!(refused["missing"], serde_json::json!(["vatta"]));
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn refusal_line_names_the_reason_and_missing_qualities() {
+        let m = serde_json::json!({
+            "message": "m",
+            "refused": {"reason": "missing_trust", "missing": ["vatta", "noCatthana"]}
+        });
+        assert_eq!(
+            refusal_line(&m).as_deref(),
+            Some("(refused by the trust gate: missing_trust; missing: vatta, noCatthana)")
+        );
+        let no_list = serde_json::json!({"refused": {"reason": "unknown_sender"}});
+        assert_eq!(
+            refusal_line(&no_list).as_deref(),
+            Some("(refused by the trust gate: unknown_sender)")
+        );
+        assert!(refusal_line(&serde_json::json!({"message": "m"})).is_none());
     }
 
     #[test]
