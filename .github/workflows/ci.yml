@@ -189,8 +189,9 @@ jobs:
           echo "left in cgroup-ns root after drain:"; cat /sys/fs/cgroup/cgroup.procs
           echo '+pids' > /sys/fs/cgroup/cgroup.subtree_control
           grep -qw pids /sys/fs/cgroup/agent/cgroup.controllers
-          # Locate the freshly-built test binary (skip the `.d` depfile).
-          BIN="$(ls -t target/debug/deps/cgroup_pids-* | grep -v '\.d$' | head -1)"
+          # Locate the freshly-built test binary. Cargo has moved it from `deps/`
+          # to `build/<pkg>/<hash>/out/`, so search (newest first) instead of naming the folder.
+          BIN="$(find target/debug -type f -perm -u+x -name 'cgroup_pids-*' -printf '%T@ %p\n' | sort -rn | head -1 | cut -d' ' -f2-)"
           test -x "$BIN"
           # Land THIS shell in `agent`, then REPLACE it with the test binary so the
           # binary is the only process there (its parent runner stays in `init`).

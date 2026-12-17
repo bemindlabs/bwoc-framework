@@ -226,8 +226,9 @@ fn bomb_mem_contained_by_as() {
         std::env::set_var("BWOC_TURN_RLIMIT_AS_MIB", "256");
     }
     // BOUNDED single 400 MiB allocation > 256 MiB AS cap ⇒ MemoryError / kill.
-    let script =
-        "python3 -c 'a=bytearray(400*1024*1024); print(\"ALLOC_OK\", len(a))' 2>&1; echo rc=$?";
+    // The marker is split because newer Pythons echo the `-c` source in a
+    // traceback, which would put a literal "ALLOC_OK" in the output of a failure.
+    let script = "python3 -c 'a=bytearray(400*1024*1024); print(\"ALLOC_\" + \"OK\", len(a))' 2>&1; echo rc=$?";
     let args = serde_json::json!({ "command": script }).to_string();
     let out = run_isolated(
         &harness_bin(),
