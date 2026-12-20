@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [v2026.12.20-0] — 2026-12-20 — 3.17.2
+
+**Six fixes from an automated review pass, plus CI hygiene.** Inbox markers and refusals, daemon task ids, option-like `bwoc run` tasks, the herdr test budget, and a shorter agent template. One behaviour change: a task beginning with `-` is refused on backends whose CLI parsing is unknown.
+
 ### Security
 
 - **A team id can no longer point outside `.bwoc/teams/`.** An id such as `../../../x` let `bwoc team create` write a `.toml` file outside the workspace, and let `bwoc team retire` delete an existing `x.toml` and the directory `x` beside it. `bwoc task plan` and `bwoc council propose --team` could read there. A team file whose own `id` is a path is now treated as malformed.
