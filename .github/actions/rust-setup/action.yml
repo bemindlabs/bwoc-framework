@@ -1,0 +1,36 @@
+name: Rust setup
+description: >-
+  Install the stable toolchain (optionally with components and targets) and,
+  unless told otherwise, cache the cargo build. One place for the sequence the
+  Rust jobs here share.
+
+inputs:
+  components:
+    description: >-
+      Comma-separated rustup components, e.g. `rustfmt, clippy`. Empty installs
+      none, which is the runner's default profile.
+    required: false
+    default: ""
+  targets:
+    description: Comma-separated rustup targets, e.g. a cross-compile triple.
+    required: false
+    default: ""
+  cache:
+    description: >-
+      `true` (default) caches the cargo build. Set `false` for a job that has
+      nothing worth caching, such as one that only lints docs.
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Install the stable toolchain
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        components: ${{ inputs.components }}
+        targets: ${{ inputs.targets }}
+
+    - name: Cache the cargo build
+      if: inputs.cache == 'true'
+      uses: Swatinem/rust-cache@v2

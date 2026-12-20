@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - **The inbox auto-reply hook replies only to a message it actually received.** It used to search the whole prompt for `[bwoc inbox …]`, so a pasted log line or file made the agent send its next answer to that sender. The marker must now start the prompt, and the id must be in the agent's own inbox from that sender. The hook also reads the most recent prompt that carried text, so a turn that used a tool no longer loses its reply.
 - **The daemon can no longer take a team or task id for an option.** Its `bwoc task claim` and `bwoc task complete` calls passed the ids before the options, so an id such as `--help` made `bwoc` print help and exit 0, which the daemon read as success. Options now come first and the ids follow `--`.
 - **`bwoc run` refuses an option-like task for Copilot, Qoder and Mastra Code too.** Their docs do not say that `--` ends the options, so a task beginning with `-` is refused instead of being passed where it could be read as a flag, as `droid` already did.
+- **The Rust setup is one composite action, and the long cgroup steps are scripts.** `ci.yml`, `cross-backend.yml` and `release.yml` took three different spellings of checkout → toolchain → cache; they now call `.github/actions/rust-setup`, with `components`, `targets` and `cache` as inputs. The two t9 probe steps moved to `scripts/ci/`, where they can be read and syntax-checked on their own.
 
 ### Fixed
 
