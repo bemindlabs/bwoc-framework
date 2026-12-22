@@ -7,21 +7,13 @@
 //! `BWOC_TRUST_WORKDIR=1` for this process. The match is exact: trusting a
 //! directory does not trust the repositories cloned beneath it.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::policy::permission::{Mode, Policy, resolve_effective_mode};
 
-/// Per-process override, for CI and supervised daemons.
-pub const ENV_TRUST_WORKDIR: &str = "BWOC_TRUST_WORKDIR";
-
-/// The operator's trust list. `None` when no home can be resolved, which
-/// reads as "nothing is trusted".
-pub fn list_path() -> Option<PathBuf> {
-    if let Some(home) = std::env::var_os("BWOC_HOME") {
-        return Some(PathBuf::from(home).join("trusted-dirs"));
-    }
-    std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".bwoc").join("trusted-dirs"))
-}
+#[cfg(test)]
+use bwoc_core::workdir_trust::is_listed;
+pub use bwoc_core::workdir_trust::{ENV_TRUST_WORKDIR, list_path};
 
 /// Is `workdir` trusted by the operator?
 pub fn is_trusted(workdir: &Path) -> bool {
@@ -30,18 +22,7 @@ pub fn is_trusted(workdir: &Path) -> bool {
     if workdir.join(".test-trusted").is_file() {
         return true;
     }
-    std::env::var(ENV_TRUST_WORKDIR).is_ok_and(|v| v == "1")
-        || list_path().is_some_and(|list| is_listed(&list, workdir))
-}
-
-fn is_listed(list: &Path, workdir: &Path) -> bool {
-    let (Ok(text), Ok(dir)) = (std::fs::read_to_string(list), workdir.canonicalize()) else {
-        return false;
-    };
-    text.lines()
-        .map(str::trim)
-        .filter(|line| !line.starts_with('#') && Path::new(line).is_absolute())
-        .any(|line| Path::new(line).canonicalize().is_ok_and(|p| p == dir))
+    bwoc_core::workdir_trust::is_trusted(workdir)
 }
 
 /// The line that tells the operator what was skipped and how to allow it.

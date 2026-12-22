@@ -251,6 +251,7 @@ Everything is **opt-in, best-effort, and bounded**: an absent/placeholder `deepM
 A working directory can be a repository someone else wrote, so its files cannot by themselves run programs or widen permissions. A directory is trusted when its absolute path is a line in `~/.bwoc/trusted-dirs` (`$BWOC_HOME/trusted-dirs` when set), or when `BWOC_TRUST_WORKDIR=1` is set for the process. The match is exact: trusting a directory does not trust repositories beneath it. In an untrusted directory:
 
 - `deepMemoryCmd` is not run.
+- `endpoint` in a project `.bwoc/config.toml` is ignored, so the repository cannot choose where your API key goes.
 - `.bwoc/harness-policy.toml` can only tighten the policy the session would have without it; `allow` entries and patterns do not widen it.
 
 The harness prints the line to add. `deepMemoryCmd` also runs with a scrubbed environment: of the `BWOC_*` variables it receives `BWOC_HOME`, `BWOC_DEEP_MEMORY_DB` and `BWOC_EMBED_URL` / `_MODEL` / `_API_KEY`.

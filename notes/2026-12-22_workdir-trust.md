@@ -10,6 +10,7 @@ longer, by themselves, run a program or widen the session's permissions.
   `BWOC_TRUST_WORKDIR=1`.
 - Untrusted: `deepMemoryCmd` is not run, and `.bwoc/harness-policy.toml` can
   only tighten the default policy.
+- Untrusted: `endpoint` in a project `.bwoc/config.toml` is ignored.
 - `deepMemoryCmd` runs with a scrubbed environment even when trusted.
 
 ## Decisions
@@ -17,10 +18,6 @@ longer, by themselves, run a program or widen the session's permissions.
 - Exact-path match: trusting a directory does not trust what is inside it.
 - Patch release, although it changes behaviour: action is needed by anyone
   relying on Tier 2 memory or a permissive project policy.
-
-## Status / deferred
-
-- A project `.bwoc/config.toml` can still select the model endpoint. To review.
 
 ## Related
 

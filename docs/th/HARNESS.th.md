@@ -250,6 +250,7 @@ session แบบ `--chat` และ `--headless` ลงทะเบียน to
 
 working directory อาจเป็น repository ที่คนอื่นเขียน ไฟล์ในนั้นจึงสั่งรันโปรแกรมหรือขยายสิทธิ์เองไม่ได้ directory จะถูกเชื่อถือเมื่อ absolute path ของมันเป็นบรรทัดหนึ่งใน `~/.bwoc/trusted-dirs` (`$BWOC_HOME/trusted-dirs` ถ้าตั้งไว้) หรือ process ตั้ง `BWOC_TRUST_WORKDIR=1` การจับคู่ต้องตรงตัว การเชื่อถือ directory หนึ่งไม่รวม repository ที่อยู่ข้างใต้ ใน directory ที่ไม่ถูกเชื่อถือ:
 
+- `endpoint` ใน `.bwoc/config.toml` ของโปรเจกต์จะถูกเพิกเฉย repository จึงเลือกไม่ได้ว่า API key ของคุณจะถูกส่งไปที่ไหน
 - `deepMemoryCmd` จะไม่ถูกรัน
 - `.bwoc/harness-policy.toml` ทำได้แค่ทำให้ policy เข้มขึ้นกว่าตอนไม่มีไฟล์ รายการและ pattern แบบ `allow` ขยายสิทธิ์ไม่ได้
 
