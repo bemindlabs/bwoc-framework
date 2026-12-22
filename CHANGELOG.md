@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [v2026.12.22-0] — 2026-12-22 — 3.17.3
+
+**Security release.** Opening a repository no longer runs its programs or widens permissions. Upgrade, then list the directories you trust.
+
 ### Security
 
 - **A repository can no longer run a program or widen permissions just by being opened.** The harness ran `deepMemoryCmd` from the working directory's manifest at session start, unsandboxed and with the caller's environment, and let that directory's `harness-policy.toml` replace the default policy. Both now require the directory to be listed in `~/.bwoc/trusted-dirs` (or `BWOC_TRUST_WORKDIR=1`), and `deepMemoryCmd` runs with a scrubbed environment. **Action needed:** add agent directories that use Tier 2 memory or a permissive policy to the list; see HARNESS, "Working-directory trust".
