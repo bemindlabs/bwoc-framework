@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- **`bwoc run` works on the `agy` backend.** It runs `agy --sandbox --print`, which auto-denies tools that would need a permission prompt, file writes included. To let a task change files, add allow rules in agy's own settings. agy exits 0 when a denial leaves it with no output, so check the output, not only the exit code.
+
 ## [v2026.12.20-0] — 2026-12-20 — 3.17.2
 
 **Six fixes from an automated review pass, plus CI hygiene.** Inbox markers and refusals, daemon task ids, option-like `bwoc run` tasks, the herdr test budget, and a shorter agent template. One behaviour change: a task beginning with `-` is refused on backends whose CLI parsing is unknown.
