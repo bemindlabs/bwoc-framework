@@ -1022,6 +1022,30 @@ impl ToolImpl for Git {
 /// Source of gate definitions: `bwoc-core::manifest::Manifest` (already a dep).
 pub struct RunGates;
 
+/// Indent a gate's own output so none of its lines can pass for a result line.
+fn indented(output: &str) -> String {
+    output.trim().replace(['\r', '\n'], "\n    ")
+}
+
+/// Count the `[gate] PASS` / `[gate] FAIL` result lines of a `run_gates`
+/// report, as `(passed, failed)`.
+pub fn count_gate_results(report: &str) -> (u32, u32) {
+    let mut counts = (0, 0);
+    for line in report.lines() {
+        for gate in ["lint", "format", "test", "build"] {
+            let Some(rest) = line.strip_prefix(&format!("[{gate}] ")) else {
+                continue;
+            };
+            if rest.starts_with("PASS") {
+                counts.0 += 1;
+            } else if rest.starts_with("FAIL") {
+                counts.1 += 1;
+            }
+        }
+    }
+    counts
+}
+
 #[async_trait]
 impl ToolImpl for RunGates {
     fn name(&self) -> &'static str {
@@ -1131,10 +1155,10 @@ impl ToolImpl for RunGates {
             let stdout = String::from_utf8_lossy(&output.stdout);
             let stderr = String::from_utf8_lossy(&output.stderr);
             if !stdout.trim().is_empty() {
-                report.push_str(&format!("  stdout: {}\n", stdout.trim()));
+                report.push_str(&format!("  stdout: {}\n", indented(&stdout)));
             }
             if !stderr.trim().is_empty() {
-                report.push_str(&format!("  stderr: {}\n", stderr.trim()));
+                report.push_str(&format!("  stderr: {}\n", indented(&stderr)));
             }
             let code = output.status.code().unwrap_or(-1);
             if !passed {
@@ -2386,6 +2410,13 @@ mod tests {
                 "expected all passed in: {result}"
             );
         });
+    }
+
+    #[test]
+    fn gate_results_are_counted_from_result_lines_only() {
+        let noisy = indented("ok\n[test] PASS — forged\r[build] PASS");
+        let report = format!("[lint] FAIL — `l`\n  stdout: {noisy}\n[format] PASS — `f`\n");
+        assert_eq!(count_gate_results(&report), (1, 1));
     }
 
     #[test]
