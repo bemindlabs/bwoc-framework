@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- **Static Linux builds for Alpine and distroless.** Releases add `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl` archives. Homebrew keeps using the glibc builds.
+
 ## [v2026.12.20-0] — 2026-12-20 — 3.17.2
 
 **Six fixes from an automated review pass, plus CI hygiene.** Inbox markers and refusals, daemon task ids, option-like `bwoc run` tasks, the herdr test budget, and a shorter agent template. One behaviour change: a task beginning with `-` is refused on backends whose CLI parsing is unknown.

@@ -72,7 +72,7 @@ nav_order: 6
 | Daemon-side inbox watch + cursor | ประกาศ envelope ใหม่ไปยัง stderr; `.bwoc/inbox.cursor` รอด restart |
 | `--json` ครอบคลุม read-only commands | `list`, `status`, `workspace info`, `workspace validate`, `check` |
 | CI matrix | `ubuntu-latest` · `macos-latest` · `windows-latest` เขียวทุก push |
-| Release pipeline (CalVer) | `release.yml` trigger เมื่อ push tag `v<YYYY>.<M>.<D>-<patch>`; 5 binary cross-platform (linux x86_64/aarch64, macOS x86_64/aarch64, windows x86_64) + `.sha256` → GitHub Release ที่สร้างอัตโนมัติ |
+| Release pipeline (CalVer) | `release.yml` trigger เมื่อ push tag `v<YYYY>.<M>.<D>-<patch>`; release target 7 ตัว (linux x86_64/aarch64 ทั้ง glibc และ musl แบบ static, macOS x86_64/aarch64, windows x86_64) + `.sha256` → GitHub Release ที่สร้างอัตโนมัติ |
 | Help system (ใน binary) | 12 topic: `getting-started`, `backends`, `workspace`, `manifest`, `arc`, `lifecycle`, `daemon`, `messaging`, `persona`, `memory`, `doctor`, `script` |
 | Shell completion | `bwoc completion <bash\|zsh\|fish\|powershell\|elvish>` ผ่าน clap_complete |
 | `bwoc init` เขียน `.gitignore` | exclude daemon ephemerals (PID/socket/cursor) สำหรับ user workspace |
@@ -92,7 +92,7 @@ nav_order: 6
 
 - **Cross-backend validation** — ส่งมอบบางส่วน: `cross-backend.yml` รัน uppāda + ṭhiti ทุกคืนบน `ollama` และ `claude` (ผ่าน `bwoc-harness`) ที่เหลือคือ backend แบบ vendor CLI ซึ่งต้องติดตั้งและ login CLI ของผู้ขายใน CI
 - **Code signing** — Apple notarization + Windows Authenticode สำหรับ release artifact (ต้องการ user-cert authorization)
-- **Build Linux musl** — `x86_64-unknown-linux-gnu` + `aarch64-unknown-linux-gnu` ship แล้ว; musl (Alpine / distroless) เพิ่มได้เมื่อมีความต้องการ
+- ~~**Build Linux musl**~~ — **เพิ่มเข้า `release.yml` แล้ว** ปล่อยตั้งแต่ tag ถัดไป: archive แบบ static `x86_64` / `aarch64` สำหรับ Alpine และ distroless
 - ~~**เครื่องมือ memory mining และ interface Tier 2 backend ที่ pluggable**~~ — **ship แล้ว** ทั้ง interface (`bwoc-core::deep_memory`) และ reference implementation (`bwoc-deep-memory`); ดู "Ship นอก Phase 3" ด้านล่าง
 - ~~**Daemon path สำหรับ Windows ผ่าน named-pipe**~~ — **ship แล้ว** `bwoc-agent --serve` รัน daemon named-pipe จริงบน Windows; client `ping`/`status`/`stop` คุยผ่าน pipe (ดูตาราง Phase 2)
 

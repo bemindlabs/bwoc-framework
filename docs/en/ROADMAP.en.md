@@ -72,7 +72,7 @@ All items below are now implemented. The phase's Definition of Done (end-to-end 
 | Daemon-side inbox watch + cursor | Announces new envelopes to stderr; `.bwoc/inbox.cursor` survives restart |
 | `--json` across read-only commands | `list`, `status`, `workspace info`, `workspace validate`, `check` |
 | CI matrix | `ubuntu-latest` · `macos-latest` · `windows-latest` green on every push |
-| Release pipeline (CalVer) | `release.yml` triggers on `v<YYYY>.<M>.<D>-<patch>` tag; 5 cross-platform binaries (linux x86_64/aarch64, macOS x86_64/aarch64, windows x86_64) + `.sha256` to auto-created GitHub Release |
+| Release pipeline (CalVer) | `release.yml` triggers on `v<YYYY>.<M>.<D>-<patch>` tag; 7 release targets (linux x86_64/aarch64 in glibc and static musl builds, macOS x86_64/aarch64, windows x86_64) + `.sha256` to auto-created GitHub Release |
 | Help system (in-binary) | 12 topics: `getting-started`, `backends`, `workspace`, `manifest`, `arc`, `lifecycle`, `daemon`, `messaging`, `persona`, `memory`, `doctor`, `script` |
 | Shell completion | `bwoc completion <bash\|zsh\|fish\|powershell\|elvish>` via clap_complete |
 | `bwoc init` writes `.gitignore` | Excludes daemon ephemerals (PID/socket/cursor) for user workspaces |
@@ -92,7 +92,7 @@ All items below are now implemented. The phase's Definition of Done (end-to-end 
 
 - **Cross-backend validation** — partly shipped: `cross-backend.yml` runs uppāda + ṭhiti nightly on `ollama` and `claude` (through `bwoc-harness`). Remaining: the vendor-CLI backends, which need the vendor CLI installed and authenticated in CI.
 - **Code signing** — Apple notarization + Windows Authenticode for release artifacts (user-cert authorization required).
-- **Linux musl build** — `x86_64-unknown-linux-gnu` + `aarch64-unknown-linux-gnu` ship; musl (Alpine / distroless) can be added when demanded.
+- ~~**Linux musl build**~~ — **added to `release.yml`**, ships from the next tag: static `x86_64` / `aarch64` archives for Alpine and distroless.
 - ~~**Memory mining tooling and pluggable Tier 2 backend interface.**~~ — **shipped.** The interface (`bwoc-core::deep_memory`) and now its reference implementation (`bwoc-deep-memory`) both ship; see "Shipped beyond Phase 3" below.
 - ~~**Windows named-pipe daemon path**~~ — **shipped.** `bwoc-agent --serve` runs a real named-pipe daemon on Windows; the `ping`/`status`/`stop` clients speak it (see Phase 2 table).
 

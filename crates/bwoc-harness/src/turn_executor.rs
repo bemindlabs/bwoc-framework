@@ -258,10 +258,10 @@ pub struct RlimitView {
 pub const RLIM_INFINITY_U64: u64 = libc::RLIM_INFINITY;
 
 /// The `resource` argument type for `setrlimit`/`getrlimit` differs by platform
-/// (`__rlimit_resource_t` on Linux, `c_int` elsewhere).
-#[cfg(all(unix, target_os = "linux"))]
+/// (`__rlimit_resource_t` on glibc, `c_int` elsewhere, musl included).
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 type RlimitRes = libc::__rlimit_resource_t;
-#[cfg(all(unix, not(target_os = "linux")))]
+#[cfg(all(unix, not(all(target_os = "linux", target_env = "gnu"))))]
 type RlimitRes = libc::c_int;
 
 /// Internal table row: the resource id plus the finite caps the parent intends.
