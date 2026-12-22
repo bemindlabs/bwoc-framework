@@ -246,6 +246,15 @@ session แบบ `--chat` และ `--headless` ลงทะเบียน to
 
 ทั้งหมด **opt-in, best-effort และมีขอบเขตเวลา**: ไม่มี/เป็น placeholder `deepMemoryCmd` = ปิดทั้งสามอย่าง (Tier 1 ทำงานต่อ); ความล้มเหลว degrade เป็น warning; ทุก subprocess มี timeout (wake-up 10 วิ, search 15 วิ, mine 60 วิ) — memory backend ที่ค้างทำให้ run สะดุดไม่ได้ *(สติ — agent จำข้าม session)*
 
+### ความเชื่อถือ working directory
+
+working directory อาจเป็น repository ที่คนอื่นเขียน ไฟล์ในนั้นจึงสั่งรันโปรแกรมหรือขยายสิทธิ์เองไม่ได้ directory จะถูกเชื่อถือเมื่อ absolute path ของมันเป็นบรรทัดหนึ่งใน `~/.bwoc/trusted-dirs` (`$BWOC_HOME/trusted-dirs` ถ้าตั้งไว้) หรือ process ตั้ง `BWOC_TRUST_WORKDIR=1` การจับคู่ต้องตรงตัว การเชื่อถือ directory หนึ่งไม่รวม repository ที่อยู่ข้างใต้ ใน directory ที่ไม่ถูกเชื่อถือ:
+
+- `deepMemoryCmd` จะไม่ถูกรัน
+- `.bwoc/harness-policy.toml` ทำได้แค่ทำให้ policy เข้มขึ้นกว่าตอนไม่มีไฟล์ รายการและ pattern แบบ `allow` ขยายสิทธิ์ไม่ได้
+
+harness จะพิมพ์บรรทัดที่ต้องเพิ่มให้ `deepMemoryCmd` ยังรันด้วย environment ที่ถูก scrub โดยในกลุ่ม `BWOC_*` จะได้รับ `BWOC_HOME`, `BWOC_DEEP_MEMORY_DB` และ `BWOC_EMBED_URL` / `_MODEL` / `_API_KEY`
+
 ---
 
 ## Schema ของ `.bwoc/harness-policy.toml`

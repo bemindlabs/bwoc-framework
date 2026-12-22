@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Security
+
+- **A repository can no longer run a program or widen permissions just by being opened.** The harness ran `deepMemoryCmd` from the working directory's manifest at session start, unsandboxed and with the caller's environment, and let that directory's `harness-policy.toml` replace the default policy. Both now require the directory to be listed in `~/.bwoc/trusted-dirs` (or `BWOC_TRUST_WORKDIR=1`), and `deepMemoryCmd` runs with a scrubbed environment. **Action needed:** add agent directories that use Tier 2 memory or a permissive policy to the list; see HARNESS, "Working-directory trust".
+
 ## [v2026.12.20-0] — 2026-12-20 — 3.17.2
 
 **Six fixes from an automated review pass, plus CI hygiene.** Inbox markers and refusals, daemon task ids, option-like `bwoc run` tasks, the herdr test budget, and a shorter agent template. One behaviour change: a task beginning with `-` is refused on backends whose CLI parsing is unknown.
