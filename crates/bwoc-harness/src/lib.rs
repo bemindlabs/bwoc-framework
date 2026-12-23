@@ -55,6 +55,7 @@ pub mod telemetry;
 pub mod tools;
 pub mod turn_executor;
 pub mod undo;
+pub mod workdir_trust;
 pub mod worker;
 
 /// Control tokens that models emit as **plain text** when they attempt a tool
