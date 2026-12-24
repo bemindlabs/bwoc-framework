@@ -290,7 +290,7 @@ checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
 
 [[package]]
 name = "bwoc-a2a"
-version = "3.17.2"
+version = "3.17.3"
 dependencies = [
  "async-stream",
  "axum",
@@ -309,7 +309,7 @@ dependencies = [
 
 [[package]]
 name = "bwoc-agent"
-version = "3.17.2"
+version = "3.17.3"
 dependencies = [
  "bwoc-core",
  "bwoc-signing",
@@ -324,7 +324,7 @@ dependencies = [
 
 [[package]]
 name = "bwoc-cli"
-version = "3.17.2"
+version = "3.17.3"
 dependencies = [
  "bwoc-core",
  "bwoc-loop-tui",
@@ -353,7 +353,7 @@ dependencies = [
 
 [[package]]
 name = "bwoc-connect"
-version = "3.17.2"
+version = "3.17.3"
 dependencies = [
  "async-trait",
  "axum",
@@ -376,7 +376,7 @@ dependencies = [
 
 [[package]]
 name = "bwoc-core"
-version = "3.17.2"
+version = "3.17.3"
 dependencies = [
  "proptest",
  "serde",
@@ -388,7 +388,7 @@ dependencies = [
 
 [[package]]
 name = "bwoc-deep-memory"
-version = "3.17.2"
+version = "3.17.3"
 dependencies = [
  "clap",
  "regex",
@@ -401,7 +401,7 @@ dependencies = [
 
 [[package]]
 name = "bwoc-harness"
-version = "3.17.2"
+version = "3.17.3"
 dependencies = [
  "async-trait",
  "bwoc-core",
@@ -430,7 +430,7 @@ dependencies = [
 
 [[package]]
 name = "bwoc-loop-tui"
-version = "3.17.2"
+version = "3.17.3"
 dependencies = [
  "bwoc-core",
  "crossterm",
@@ -440,7 +440,7 @@ dependencies = [
 
 [[package]]
 name = "bwoc-mqtt"
-version = "3.17.2"
+version = "3.17.3"
 dependencies = [
  "bwoc-core",
  "clap",
@@ -452,7 +452,7 @@ dependencies = [
 
 [[package]]
 name = "bwoc-signing"
-version = "3.17.2"
+version = "3.17.3"
 dependencies = [
  "ed25519-dalek",
  "hex",
@@ -465,7 +465,7 @@ dependencies = [
 
 [[package]]
 name = "bwoc-tui"
-version = "3.17.2"
+version = "3.17.3"
 dependencies = [
  "bwoc-core",
  "crossterm",
@@ -2845,9 +2845,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.42"
+version = "0.23.49"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c54fcab019b409d04215d3a17cb438fd7fbf192ee61461f20f4fe18704bc138"
+checksum = "4f50569e424c72a5b49c9f321ca3ecde65f8eb362d4e4c97d651575eb6bec11f"
 dependencies = [
  "once_cell",
  "ring",
@@ -2869,9 +2869,9 @@ dependencies = [
 
 [[package]]
 name = "rustls-webpki"
-version = "0.103.13"
+version = "0.103.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "61c429a8649f110dddef65e2a5ad240f747e85f7758a6bccc7e5777bd33f756e"
+checksum = "e3a0760a887c14823fca5a1c970b01d47c328c696c0c64829d1df50e8f853fd5"
 dependencies = [
  "ring",
  "rustls-pki-types",

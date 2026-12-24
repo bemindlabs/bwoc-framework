@@ -581,6 +581,7 @@ mod tests {
                 "version":"1"}"#,
         )
         .unwrap();
+        std::fs::write(dir.path().join(".test-trusted"), "").unwrap();
         let mock = EngineMock::summarizing("THE SUMMARY");
         let mut h = over_budget_history(12);
         let out = compact_context(&mock, "m", 60, &mut h, dir.path()).await;

@@ -6,9 +6,23 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Gate results now reach the session metrics.** `gates_passed` and `gates_failed` were never set, so the retrospective's gate-pass trigger could not fire. Each `run_gates` result in a batch run is now counted.
+
 ### Added
 
+- **`bwoc run` works on the `agy` backend.** It runs `agy --sandbox --print`, which auto-denies tools that would need a permission prompt, file writes included. To let a task change files, add allow rules in agy's own settings. agy exits 0 when a denial leaves it with no output, so check the output, not only the exit code.
 - **Static Linux builds for Alpine and distroless.** Releases add `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl` archives. Homebrew keeps using the glibc builds.
+
+## [v2026.12.24-0] — 2026-12-24 — 3.17.3
+
+**Security release.** Opening a repository no longer runs its programs or widens permissions. Upgrade, then list the directories you trust.
+
+### Security
+
+- **A repository can no longer choose where your API key is sent.** `endpoint` in a project `.bwoc/config.toml` was used as written, so bare `bwoc` in a cloned repository sent the Anthropic, LiteLLM or OpenRouter key to it. It is now ignored unless the directory is trusted. Flags, environment variables and your own `~/.bwoc/config.toml` are unaffected.
+- **A repository can no longer run a program or widen permissions just by being opened.** The harness ran `deepMemoryCmd` from the working directory's manifest at session start, unsandboxed and with the caller's environment, and let that directory's `harness-policy.toml` replace the default policy. Both now require the directory to be listed in `~/.bwoc/trusted-dirs` (or `BWOC_TRUST_WORKDIR=1`), and `deepMemoryCmd` runs with a scrubbed environment. **Action needed:** add agent directories that use Tier 2 memory or a permissive policy to the list; see HARNESS, "Working-directory trust".
 
 ## [v2026.12.20-0] — 2026-12-20 — 3.17.2
 
