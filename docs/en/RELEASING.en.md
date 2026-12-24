@@ -105,7 +105,6 @@ bump rules defines what makes a release major in the first place.
 ## What's NOT in the pipeline yet
 
 - **Code signing** — Apple notarization (macOS) and Windows Authenticode are not configured. Binaries ship unsigned with SHA-256 checksums; users see "untrusted developer" prompts on first launch. Adding signing requires the maintainer to provision certs and store keys in GitHub Actions secrets.
-- **Linux musl** — `aarch64-unknown-linux-gnu` ships; `x86_64-unknown-linux-musl` (and `aarch64-unknown-linux-musl`) can be added when there's user demand for distros without glibc (Alpine, distroless containers).
 - **Scoop manifest / cargo binstall metadata** — distribution-system integrations live in their own ecosystems. (Homebrew is no longer on this list: `release.yml` has a `bump-formula` job that opens a formula-bump branch after every tag, and `Formula/bwoc.rb` ships `bwoc`, `bwoc-agent` and `bwoc-harness`.)
 
 ## Rolling back

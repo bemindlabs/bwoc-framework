@@ -103,7 +103,6 @@ MAJOR release ไม่ใช่ tag ที่ใหญ่ขึ้น แต่
 ## สิ่งที่ยังไม่อยู่ใน pipeline
 
 - **Code signing** — Apple notarization (macOS) และ Windows Authenticode ยังไม่ได้ตั้งค่า binary ปล่อยแบบไม่ signed พร้อม SHA-256 checksum ผู้ใช้จะเห็น prompt "untrusted developer" ตอน launch ครั้งแรก การเพิ่ม signing ต้องให้ maintainer จัดการ cert และเก็บ key ใน GitHub Actions secrets
-- **Linux musl** — `aarch64-unknown-linux-gnu` ship แล้ว; `x86_64-unknown-linux-musl` (และ `aarch64-unknown-linux-musl`) เพิ่มเข้า matrix ได้เมื่อมีความต้องการสำหรับ distro ที่ไม่มี glibc (Alpine, distroless container)
 - **Scoop manifest / cargo binstall metadata** — distribution อยู่ใน ecosystem ของตัวเอง (Homebrew ไม่อยู่ในรายการนี้แล้ว: `release.yml` มี job `bump-formula` ที่เปิด branch อัปเดต formula หลังทุก tag และ `Formula/bwoc.rb` ติดตั้ง `bwoc`, `bwoc-agent`, `bwoc-harness`)
 
 ## Rolling back

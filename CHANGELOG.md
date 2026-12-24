@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Added
 
 - **`bwoc run` works on the `agy` backend.** It runs `agy --sandbox --print`, which auto-denies tools that would need a permission prompt, file writes included. To let a task change files, add allow rules in agy's own settings. agy exits 0 when a denial leaves it with no output, so check the output, not only the exit code.
+- **Static Linux builds for Alpine and distroless.** Releases add `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl` archives. Homebrew keeps using the glibc builds.
 
 ## [v2026.12.24-0] — 2026-12-24 — 3.17.3
 

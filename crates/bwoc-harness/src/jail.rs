@@ -462,7 +462,13 @@ pub fn harden_child_fds(keep_max: i32) -> std::io::Result<()> {
     {
         // SAFETY: close_range only closes descriptors in [first, last]; with
         // first = keep_max+1 it never touches {0..=keep_max}.
-        if unsafe { libc::close_range((keep_max + 1) as libc::c_uint, libc::c_uint::MAX, 0) } != 0 {
+        // Linux goes through `syscall`: musl has no `close_range` wrapper.
+        let first = (keep_max + 1) as libc::c_uint;
+        #[cfg(target_os = "linux")]
+        let rc = unsafe { libc::syscall(libc::SYS_close_range, first, libc::c_uint::MAX, 0) };
+        #[cfg(target_os = "freebsd")]
+        let rc = unsafe { libc::close_range(first, libc::c_uint::MAX, 0) };
+        if rc != 0 {
             return Err(std::io::Error::last_os_error());
         }
     }

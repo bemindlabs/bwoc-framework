@@ -313,16 +313,16 @@ mod tests {
         assert!(NoopRunner.run(&spec(tmp.path())).await.is_ok());
     }
 
-    // These two pin the exit-code → Ok/Err mapping using the `/usr/bin/true`
-    // and `/usr/bin/false` stubs; unix-only because there is no portable
+    // These two pin the exit-code → Ok/Err mapping using the `true` and
+    // `false` stubs from `PATH` (not every distro has them in `/usr/bin`); unix-only because there is no portable
     // Windows binary that ignores the bwoc-style args and exits 0/1. The
     // mapping logic itself is platform-agnostic.
     #[cfg(unix)]
     #[tokio::test]
     async fn subprocess_runner_maps_exit_zero_to_ok() {
-        // `/usr/bin/true` ignores args and exits 0 — a trivial child process.
+        // `true` ignores args and exits 0 — a trivial child process.
         let tmp = TempDir::new().unwrap();
-        let runner = SubprocessRunner::with_exe("/usr/bin/true");
+        let runner = SubprocessRunner::with_exe("true");
         assert!(runner.run(&spec(tmp.path())).await.is_ok());
     }
 
@@ -330,7 +330,7 @@ mod tests {
     #[tokio::test]
     async fn subprocess_runner_maps_nonzero_exit_to_err() {
         let tmp = TempDir::new().unwrap();
-        let runner = SubprocessRunner::with_exe("/usr/bin/false");
+        let runner = SubprocessRunner::with_exe("false");
         let err = runner.run(&spec(tmp.path())).await.unwrap_err();
         assert!(format!("{err}").contains("exited with"));
     }
