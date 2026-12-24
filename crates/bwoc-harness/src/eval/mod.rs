@@ -217,6 +217,16 @@ pub fn fixture_requires_tools(fixture: &Fixture) -> bool {
 // Runner
 // ---------------------------------------------------------------------------
 
+/// The fixture system prompt, with the agent under test's own instructions
+/// after it when the run scores a particular agent.
+fn system_prompt(agent_prompt: Option<&str>) -> String {
+    const BASE: &str = "You are a BWOC coding agent. Follow the task instructions precisely.";
+    match agent_prompt {
+        Some(p) => format!("{BASE}\n\n{p}"),
+        None => BASE.to_string(),
+    }
+}
+
 /// Run a single fixture through the harness against `provider`, score the
 /// result, and return an [`EvalResult`].
 ///
@@ -242,6 +252,7 @@ pub async fn run_fixture(
     provider: Arc<dyn ProviderClient>,
     loop_config: LoopConfig,
     backend: &str,
+    agent_prompt: Option<&str>,
 ) -> HarnessResult<EvalResult> {
     // --- Ambient guard ------------------------------------------------------
     // A chat-only backend cannot drive harness tools, so a tool-requiring
@@ -274,7 +285,7 @@ pub async fn run_fixture(
         registry,
         ctx,
         loop_config,
-        "You are a BWOC coding agent. Follow the task instructions precisely.".to_string(),
+        system_prompt(agent_prompt),
         // The eval harness is a trusted local benchmark runner — its fixture
         // tasks must be able to exercise effectful tools (write/run/git), so the
         // prompt is the local operator's, not undeclared ingress (Phase 5 t2).
@@ -624,6 +635,14 @@ prompt = 'No rubric.'
 
     // ── run_fixture: passing fixture ──────────────────────────────────────────
 
+    #[test]
+    fn the_agent_prompt_follows_the_fixture_preamble() {
+        assert!(!system_prompt(None).contains('\n'));
+        assert!(
+            system_prompt(Some("Always answer in Thai.")).ends_with("\n\nAlways answer in Thai.")
+        );
+    }
+
     #[tokio::test]
     async fn eval_runner_passing_fixture() {
         let tmp = TempDir::new().unwrap();
@@ -663,6 +682,7 @@ contains = 'hello world'
             provider,
             allow_all_config(),
             "claude",
+            None,
         )
         .await
         .unwrap();
@@ -712,6 +732,7 @@ contains = 'hello world'
             provider,
             allow_all_config(),
             "claude",
+            None,
         )
         .await
         .unwrap();
@@ -767,6 +788,7 @@ contains = 'seeded content'
             provider,
             allow_all_config(),
             "claude",
+            None,
         )
         .await
         .unwrap();
@@ -821,6 +843,7 @@ path = 'hello.txt'
             provider,
             allow_all_config(),
             "claude",
+            None,
         )
         .await
         .unwrap();
@@ -925,6 +948,7 @@ path = 'hello.txt'
             provider,
             allow_all_config(),
             "claude",
+            None,
         )
         .await
         .unwrap();
@@ -962,6 +986,7 @@ path = 'hello.txt'
             provider,
             allow_all_config(),
             "claude",
+            None,
         )
         .await
         .unwrap();
@@ -1020,6 +1045,7 @@ path = 'hello.txt'
             provider,
             allow_all_config(),
             "cli",
+            None,
         )
         .await
         .unwrap();
@@ -1061,6 +1087,7 @@ path = 'hello.txt'
             provider,
             allow_all_config(),
             "cli",
+            None,
         )
         .await
         .unwrap();
