@@ -781,6 +781,17 @@ async fn run() -> HarnessResult<()> {
         &bwoc_harness::retrospective::RetroThresholds::default(),
     );
     eprint!("{}", retro.render());
+    if let Some(all) = std::fs::read_to_string(&metrics_path)
+        .ok()
+        .and_then(|text| {
+            bwoc_harness::retrospective::Retrospective::over_sessions(
+                &text,
+                &bwoc_harness::retrospective::RetroThresholds::default(),
+            )
+        })
+    {
+        eprint!("{}", all.render());
+    }
 
     // ── Tier 2 mine (HV3-1) ───────────────────────────────────────────────
     // Session end: persist this run into deep memory. Best-effort — memory
