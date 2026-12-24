@@ -21,4 +21,5 @@ pub mod schema;
 pub mod team;
 pub mod time;
 pub mod trust;
+pub mod workdir_trust;
 pub mod workspace;

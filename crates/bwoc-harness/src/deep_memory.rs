@@ -35,6 +35,26 @@ const SEARCH_TIMEOUT: Duration = Duration::from_secs(15);
 /// Bound on `mine` (session end; embedding a session can take a moment).
 const MINE_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// The backend's own settings, passed through the scrub. The embedding key is
+/// a credential the memory backend needs; provider keys are not.
+const BACKEND_ENV: &[&str] = &[
+    "BWOC_HOME",
+    "BWOC_DEEP_MEMORY_DB",
+    "BWOC_EMBED_URL",
+    "BWOC_EMBED_MODEL",
+    "BWOC_EMBED_API_KEY",
+];
+
+fn child_env() -> std::collections::HashMap<String, String> {
+    let mut env = crate::sandbox::scrub_env();
+    for key in BACKEND_ENV {
+        if let Ok(value) = std::env::var(key) {
+            env.insert((*key).to_string(), value);
+        }
+    }
+    env
+}
+
 /// A resolved, non-placeholder `deepMemoryCmd` from the agent's manifest.
 #[derive(Debug, Clone)]
 pub struct DeepMemoryCmd {
@@ -49,7 +69,18 @@ impl DeepMemoryCmd {
         let m =
             bwoc_core::manifest::Manifest::load_from_path(&workdir.join("config.manifest.json"))
                 .ok()?;
-        Self::from_cmd(m.deep_memory_cmd.as_deref())
+        let dm = Self::from_cmd(m.deep_memory_cmd.as_deref())?;
+        // The manifest names a program to run, so the operator must trust the
+        // directory it came from first.
+        if !crate::workdir_trust::is_trusted(workdir) {
+            static ONCE: std::sync::Once = std::sync::Once::new();
+            ONCE.call_once(|| {
+                let what = "`deepMemoryCmd` was not run";
+                eprintln!("{}", crate::workdir_trust::notice(what, workdir));
+            });
+            return None;
+        }
+        Some(dm)
     }
 
     /// Same filtering rules as `bwoc-core::deep_memory::from_manifest_cmd`,
@@ -87,6 +118,8 @@ impl DeepMemoryCmd {
         // dropped; without it the timed-out process would be left running.
         let fut = tokio::process::Command::new(&program)
             .args(&args)
+            .env_clear()
+            .envs(child_env())
             .kill_on_drop(true)
             .output();
         let output = tokio::time::timeout(timeout, fut)
@@ -227,6 +260,22 @@ mod tests {
                 .is_none()
         );
         assert!(DeepMemoryCmd::from_cmd(Some("bwoc-deep-memory --db x")).is_some());
+    }
+
+    #[test]
+    fn an_untrusted_directory_gets_no_command() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("config.manifest.json"),
+            r#"{"name":"a","agentId":"agent-a","agentRole":"r","primaryModel":"m",
+            "version":"3.0","memoryPath":"memories/","lintCmd":"true",
+            "formatCmd":"true","testCmd":"true","buildCmd":"true",
+            "deepMemoryCmd":"sh ./x.sh"}"#,
+        )
+        .unwrap();
+        assert!(DeepMemoryCmd::from_workdir(dir.path()).is_none());
+        std::fs::write(dir.path().join(".test-trusted"), "").unwrap();
+        assert!(DeepMemoryCmd::from_workdir(dir.path()).is_some());
     }
 
     #[test]
