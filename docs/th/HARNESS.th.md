@@ -262,6 +262,10 @@ harness จะพิมพ์บรรทัดที่ต้องเพิ่
 
 `bwoc mcp-session` เปิด session แบบเดียวกันหนึ่งตัวผ่าน MCP (stdio) ให้ agent อื่นใช้ ใน directory ที่ start server ผู้เรียกมักเป็น model ดังนั้น prompt ของผู้เรียกจึงเป็น input ที่ไม่น่าเชื่อถือ และคำขอสิทธิ์ทุกครั้งจะถูกปฏิเสธ ไม่มี tool สำหรับอนุมัติ
 
+### ปรับปรุง agent จาก session ที่บันทึกไว้
+
+`bwoc improve <agent> --fixture <dir>` อ่าน `session-metrics.jsonl` ของ agent เมื่อมีอย่างน้อยห้า session และข้ามเกณฑ์ใน §8b model จะร่างข้อความเพิ่มใน `AGENTS.md` fixture จะรันทั้งก่อนและหลังบนสำเนาของ agent ร่างที่ทำให้ fixture ใดแย่ลงจะถูกทิ้ง และ fixture ที่ไม่มี check จะถูกปฏิเสธ ร่างที่ผ่านจะเขียนไว้ใน `.bwoc/improve/` พร้อมหลักฐาน `--open-pr` จะ commit ลง branch ใหม่แล้วเปิด draft PR คำสั่งไม่แก้ agent โดยตรง และร่างเฉพาะ prompt ไม่ร่าง policy
+
 ---
 
 ## Schema ของ `.bwoc/harness-policy.toml`

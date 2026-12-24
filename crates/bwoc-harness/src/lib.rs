@@ -37,6 +37,7 @@ pub mod deep_memory;
 pub mod diff;
 pub mod error;
 pub mod eval;
+pub mod improve;
 pub mod jail;
 pub mod lead;
 pub mod mcp;

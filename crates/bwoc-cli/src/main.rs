@@ -41,6 +41,7 @@ mod help;
 mod herdr;
 mod herdr_backend;
 mod i18n;
+mod improve;
 mod inbox;
 mod info;
 mod init;
@@ -278,6 +279,9 @@ enum Commands {
     /// Offer one `bwoc` coding session in this directory over MCP (stdio), so
     /// another agent can prompt it. Tools that need permission are denied.
     McpSession,
+    /// Draft a prompt change for an agent from its recorded sessions, test it
+    /// against eval fixtures, and optionally open a draft PR.
+    Improve(improve::ImproveArgs),
     /// Bare `bwoc` conversations in the current directory: list / fork / rm.
     /// (`bwoc sessions` lists running agent processes instead.)
     #[command(subcommand)]
@@ -2962,6 +2966,9 @@ fn main() -> ExitCode {
     });
 
     match command {
+        Some(Commands::Improve(args)) => {
+            ExitCode::from(u8::try_from(improve::run(args)).unwrap_or(1))
+        }
         Some(Commands::Acp) => ExitCode::from(u8::try_from(acp::run()).unwrap_or(1)),
         Some(Commands::McpSession) => ExitCode::from(u8::try_from(mcp_session::run()).unwrap_or(1)),
         Some(Commands::Check {

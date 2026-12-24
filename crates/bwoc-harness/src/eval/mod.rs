@@ -183,7 +183,7 @@ impl EvalResult {
     /// Build the result for a fixture that was skipped before running because
     /// the backend cannot score it. Not pass, not fail — `skipped` so the
     /// aggregator drops it from the denominator.
-    fn skipped(fixture_id: &str, reason: String) -> Self {
+    pub(crate) fn skipped(fixture_id: &str, reason: String) -> Self {
         EvalResult {
             fixture_id: fixture_id.to_string(),
             passed: false,

@@ -78,6 +78,15 @@ struct Args {
     #[arg(long, requires = "eval")]
     eval_agent: Option<PathBuf>,
 
+    /// Draft a prompt patch for this agent from its recorded sessions, and keep
+    /// it only if the `--fixture` set does no worse with it (HV3-4).
+    #[arg(long, conflicts_with_all = ["task", "resume", "lead", "chat", "headless", "eval", "list_models"])]
+    improve: Option<PathBuf>,
+
+    /// An eval fixture that gates `--improve`. Repeat for more.
+    #[arg(long, requires = "improve")]
+    fixture: Vec<PathBuf>,
+
     /// Print the model ids `--backend` serves at `--endpoint`, one per line,
     /// and exit — resolved with the same endpoint and key as a chat session
     /// (the TUI's `/models` runs this). A failure goes to stderr, exit 1.
@@ -433,6 +442,9 @@ async fn run() -> HarnessResult<()> {
 
     // ── Eval mode: run one fixture, score it, exit. Runs before the banner so
     // `--json` keeps stdout to a single clean JSON object.
+    if let Some(agent_dir) = args.improve.clone() {
+        return run_improve_mode(&args, &agent_dir).await;
+    }
     if let Some(fixture_dir) = args.eval.clone() {
         return run_eval_mode(&args, &fixture_dir, &workdir).await;
     }
@@ -1065,14 +1077,15 @@ async fn run_lead_mode(args: &Args, workdir: &std::path::Path) -> HarnessResult<
 /// it, print the [`EvalResult`], and exit 0 (pass or skip) / 1 (fail). A failed
 /// fixture is a normal eval *outcome*, not a harness error, so it sets the exit
 /// code directly rather than returning `Err` (which would read as a crash).
-async fn run_eval_mode(
+/// Run one fixture, optionally as an agent, and return its score.
+async fn score_fixture(
     args: &Args,
     fixture_dir: &std::path::Path,
     workdir: &std::path::Path,
-) -> HarnessResult<()> {
+    agent_dir: Option<&std::path::Path>,
+) -> HarnessResult<bwoc_harness::eval::EvalResult> {
     use bwoc_harness::eval::{Fixture, run_fixture};
     use bwoc_harness::policy::permission::Mode;
-    use std::io::Write as _;
 
     ensure_backend_credentials(&args.backend)?;
 
@@ -1114,7 +1127,7 @@ async fn run_eval_mode(
         patterns: Vec::new(),
         ..Default::default()
     };
-    if let Some(dir) = &args.eval_agent {
+    if let Some(dir) = agent_dir {
         let text = load_system_prompt(dir).await;
         if text.trim().is_empty() {
             return Err(bwoc_harness::error::HarnessError::Other(format!(
@@ -1172,6 +1185,134 @@ async fn run_eval_mode(
         agent_prompt.as_deref(),
     )
     .await?;
+    Ok(result)
+}
+
+/// HV3-4: draft a prompt patch, gate it on fixtures, write it out. The agent
+/// itself is never modified.
+async fn run_improve_mode(args: &Args, agent_dir: &std::path::Path) -> HarnessResult<()> {
+    use bwoc_harness::error::HarnessError;
+    use bwoc_harness::improve;
+    use bwoc_harness::retrospective::{MIN_SESSIONS, RetroThresholds, Retrospective};
+
+    let fail = |m: String| HarnessError::Other(format!("improve: {m}"));
+    if args.fixture.is_empty() {
+        return Err(fail(
+            "name at least one --fixture to test the change".into(),
+        ));
+    }
+    let metrics =
+        std::fs::read_to_string(agent_dir.join("session-metrics.jsonl")).unwrap_or_default();
+    let Some(retro) = Retrospective::over_sessions(&metrics, &RetroThresholds::default()) else {
+        println!("improve: fewer than {MIN_SESSIONS} recorded sessions — nothing to do");
+        return Ok(());
+    };
+    if !retro.has_triggers() {
+        println!(
+            "improve: no threshold crossed — nothing to do\n{}",
+            retro.render()
+        );
+        return Ok(());
+    }
+    let (file, original) = ["AGENTS.md", "CLAUDE.md"]
+        .iter()
+        .find_map(|f| Some((*f, std::fs::read_to_string(agent_dir.join(f)).ok()?)))
+        .ok_or_else(|| fail(format!("no AGENTS.md in {}", agent_dir.display())))?;
+
+    // Score the agent as it is first: an unusable fixture should cost no draft.
+    let score_all = async |agent: &std::path::Path| {
+        let mut results = Vec::new();
+        for fixture in &args.fixture {
+            let work = tempfile::tempdir()?;
+            let result = score_fixture(args, fixture, work.path(), Some(agent)).await?;
+            if let Some(why) = improve::unusable(&result) {
+                return Err(fail(why));
+            }
+            results.push(result);
+        }
+        Ok::<_, HarnessError>(results)
+    };
+    let before = score_all(agent_dir).await?;
+
+    let provider = build_provider(
+        &args.backend,
+        &args.endpoint,
+        &args.cli_cmd,
+        None,
+        None,
+        true,
+        false,
+        Some(agent_dir),
+    );
+    let reply = provider
+        .complete(
+            vec![bwoc_harness::provider::types::ChatMessage::operator(
+                improve::draft_request(&original, &retro),
+            )],
+            Vec::new(),
+            &args.model,
+        )
+        .await?;
+    let text = reply
+        .choices
+        .first()
+        .and_then(|c| c.message.content.clone())
+        .unwrap_or_default();
+    let addition = improve::section(&text).map_err(fail)?;
+
+    // A copy of the agent with the change, so the real one is never touched.
+    let trial = tempfile::tempdir()?;
+    let joined = match original.ends_with('\n') || original.is_empty() {
+        true => format!("{original}{addition}"),
+        false => format!("{original}\n{addition}"),
+    };
+    std::fs::write(trial.path().join(file), joined)?;
+    let policy = agent_dir.join(".bwoc").join("harness-policy.toml");
+    if policy.is_file() {
+        std::fs::create_dir_all(trial.path().join(".bwoc"))?;
+        std::fs::copy(
+            &policy,
+            trial.path().join(".bwoc").join("harness-policy.toml"),
+        )?;
+    }
+    let after = score_all(trial.path()).await?;
+
+    let regressions = improve::regressions(&before, &after);
+    if !regressions.is_empty() {
+        return Err(fail(format!(
+            "draft rejected, the fixtures did worse: {}",
+            regressions.join(", ")
+        )));
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let out = agent_dir
+        .join(".bwoc")
+        .join("improve")
+        .join(stamp.to_string());
+    std::fs::create_dir_all(&out)?;
+    std::fs::write(
+        out.join("draft.patch"),
+        improve::append_patch(file, &original, &addition),
+    )?;
+    std::fs::write(
+        out.join("evidence.md"),
+        improve::evidence(&retro, &args.model, &before, &after),
+    )?;
+    println!("improve: draft written to {}", out.display());
+    Ok(())
+}
+
+async fn run_eval_mode(
+    args: &Args,
+    fixture_dir: &std::path::Path,
+    workdir: &std::path::Path,
+) -> HarnessResult<()> {
+    use std::io::Write as _;
+
+    let result = score_fixture(args, fixture_dir, workdir, args.eval_agent.as_deref()).await?;
 
     if args.json {
         // A serialization failure is a real fault — surface it and exit non-zero
