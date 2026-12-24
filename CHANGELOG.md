@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
-## [v2026.12.22-0] — 2026-12-22 — 3.17.3
+## [v2026.12.24-0] — 2026-12-24 — 3.17.3
 
 **Security release.** Opening a repository no longer runs its programs or widens permissions. Upgrade, then list the directories you trust.
 
