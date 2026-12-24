@@ -42,6 +42,13 @@ struct Forbidden {
 }
 
 impl Forbidden {
+    fn from_env() -> Self {
+        Self {
+            home: std::env::var_os("HOME").map(PathBuf::from),
+            bwoc_home: crate::user_home::bwoc_home().ok(),
+        }
+    }
+
     fn check(&self, raw: &str) -> Result<PathBuf, String> {
         let path = Path::new(raw);
         if !path.is_absolute() {
@@ -620,12 +627,13 @@ fn harness_argv(
     argv
 }
 
-fn spawn_harness(
-    sid: &str,
-    cwd: &Path,
-    tx: mpsc::Sender<Msg>,
-    children: &mut Vec<Child>,
-) -> Result<ChildStdin, String> {
+/// The same directory rules for any program that drives a session.
+pub(crate) fn check_session_dir(dir: &Path) -> Result<PathBuf, String> {
+    Forbidden::from_env().check(&dir.to_string_lossy())
+}
+
+/// A `bwoc-harness --chat` for a session rooted at `cwd`, with piped stdio.
+pub(crate) fn start_harness(cwd: &Path) -> Result<Child, String> {
     let resolved = crate::runtime::resolve_for(cwd)?;
     let harness = crate::spawn::Backend::harness_binary().ok_or("bwoc-harness was not found")?;
     // Keep the conversation under the bwoc home, never in the repository.
@@ -643,13 +651,22 @@ fn spawn_harness(
         }
         Err(_) => None,
     };
-    let mut child = Command::new(harness)
+    Command::new(harness)
         .args(harness_argv(cwd, &resolved, session_file.as_deref()))
         .current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("cannot start bwoc-harness: {e}"))?;
+        .map_err(|e| format!("cannot start bwoc-harness: {e}"))
+}
+
+fn spawn_harness(
+    sid: &str,
+    cwd: &Path,
+    tx: mpsc::Sender<Msg>,
+    children: &mut Vec<Child>,
+) -> Result<ChildStdin, String> {
+    let mut child = start_harness(cwd)?;
     let stdin = child.stdin.take().ok_or("harness stdin unavailable")?;
     let stdout = child.stdout.take().ok_or("harness stdout unavailable")?;
     children.push(child);
@@ -686,10 +703,7 @@ pub fn run() -> i32 {
             spawn_harness(sid, cwd, tx.clone(), &mut children)
                 .map(|stdin| Box::new(stdin) as Box<dyn Write>)
         });
-        let forbidden = Forbidden {
-            home: std::env::var_os("HOME").map(PathBuf::from),
-            bwoc_home: crate::user_home::bwoc_home().ok(),
-        };
+        let forbidden = Forbidden::from_env();
         let mut bridge = Bridge::new(std::io::stdout().lock(), launch, forbidden);
         while let Ok(msg) = rx.recv() {
             match msg {
