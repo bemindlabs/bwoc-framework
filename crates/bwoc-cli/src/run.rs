@@ -18,7 +18,7 @@
 //! | `qodercli`  | `qodercli --max-turns 50 -p "<task>"`                    | Real       |
 //! | `mastracode`| `mastracode --permission-mode deny [--thinking-level <lvl>] -p "<task>"` | Real |
 //! | `ollama`    | `bwoc-harness --workdir <dir> --task "<task>" --model <model>` | Real |
-//! | `agy`       | `RunError::HeadlessUnsupported`                          | Deferred  |
+//! | `agy`       | `agy --sandbox --print=<task>`                           | Real       |
 //! | `kimi`      | `RunError::HeadlessUnsupported`                          | Deferred  |
 //! | `pi`        | `RunError::HeadlessUnsupported` (no sandbox/permission layer) | Deferred |
 //! | `omp`       | `RunError::HeadlessUnsupported` (no sandbox)             | Deferred  |
@@ -37,9 +37,9 @@
 //! flag (bounding is their `permission` block in `opencode.json`). Deferred ones
 //! still work interactively via `bwoc spawn` / bare `bwoc --backend <x>`.
 //!
-//! `agy` and `kimi` each have interactive-only or OAuth-gated CLIs at the time
-//! of writing; no confirmed non-interactive exec flag exists, so we surface
-//! `HeadlessUnsupported` rather than fabricate an argument.
+//! `agy --print` denies what it cannot prompt for. `kimi -p` exists, but what it
+//! approves without a prompt is unverified, so it stays
+//! `HeadlessUnsupported`.
 //!
 //! Child stdin is `/dev/null` for every backend — a headless run must never
 //! block waiting on an inherited terminal, and vendor CLIs that append piped
@@ -644,9 +644,18 @@ pub fn build_command(
         | Backend::Cursor => Err(RunError::HeadlessUnsupported {
             backend: backend.display_name().to_string(),
         }),
-        Backend::Antigravity => Err(RunError::HeadlessUnsupported {
-            backend: "agy".to_string(),
-        }),
+        Backend::Antigravity => {
+            // `agy --print` auto-denies any tool that would need a permission
+            // prompt (verified against agy 1.5.29); allow rules in agy's own
+            // settings still apply. `--sandbox` restricts its terminal.
+            // `--dangerously-skip-permissions` is deliberately NOT passed.
+            // `--print=<task>` keeps a task beginning with `-` as the value.
+            // Note: agy exits 0 when a denial leaves it with no output.
+            Ok((
+                "agy".to_string(),
+                vec!["--sandbox".to_string(), format!("--print={task}")],
+            ))
+        }
         Backend::Kimi => Err(RunError::HeadlessUnsupported {
             backend: "kimi".to_string(),
         }),
@@ -1227,17 +1236,13 @@ mod tests {
     }
 
     #[test]
-    fn antigravity_returns_headless_unsupported() {
+    fn antigravity_runs_sandboxed_print_without_bypass() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let err = build_command(
-            Backend::Antigravity,
-            tmp.path(),
-            tmp.path(),
-            "task",
-            "gemini-3.5-flash-medium",
-        )
-        .unwrap_err();
-        assert!(matches!(err, RunError::HeadlessUnsupported { ref backend } if backend == "agy"));
+        let (program, args) =
+            build_command(Backend::Antigravity, tmp.path(), tmp.path(), "-x task", "m").unwrap();
+        assert_eq!(program, "agy");
+        assert_eq!(args, ["--sandbox", "--print=-x task"]);
+        assert_no_bypass(&args);
     }
 
     #[test]

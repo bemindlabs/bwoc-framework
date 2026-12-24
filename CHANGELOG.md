@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 - **Gate results now reach the session metrics.** `gates_passed` and `gates_failed` were never set, so the retrospective's gate-pass trigger could not fire. Each `run_gates` result in a batch run is now counted.
 
+### Added
+
+- **`bwoc run` works on the `agy` backend.** It runs `agy --sandbox --print`, which auto-denies tools that would need a permission prompt, file writes included. To let a task change files, add allow rules in agy's own settings. agy exits 0 when a denial leaves it with no output, so check the output, not only the exit code.
+
 ## [v2026.12.24-0] — 2026-12-24 — 3.17.3
 
 **Security release.** Opening a repository no longer runs its programs or widens permissions. Upgrade, then list the directories you trust.
