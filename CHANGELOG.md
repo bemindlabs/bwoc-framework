@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Gate results now reach the session metrics.** `gates_passed` and `gates_failed` were never set, so the retrospective's gate-pass trigger could not fire. Each `run_gates` result in a batch run is now counted.
+
 ## [v2026.12.24-0] — 2026-12-24 — 3.17.3
 
 **Security release.** Opening a repository no longer runs its programs or widens permissions. Upgrade, then list the directories you trust.

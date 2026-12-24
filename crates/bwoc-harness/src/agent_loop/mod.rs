@@ -737,6 +737,12 @@ pub async fn run_loop(
         // Count denials from the safety pipeline. Capability-gate refusals are
         // tallied separately (C4) and are mutually exclusive with `denials`.
         for result in &results {
+            if result.tool_name == "run_gates" && !result.denied {
+                let (passed, failed) =
+                    crate::tools::extra_tools::count_gate_results(&result.content);
+                tb.gates_passed += passed;
+                tb.gates_failed += failed;
+            }
             if result.capability_denied {
                 tb.capability_denials += 1;
             } else if result.denied {
