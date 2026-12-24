@@ -160,7 +160,8 @@ mod tests {
             )
             .unwrap();
             let status = std::process::Command::new("git")
-                .args(["apply", "p.patch"])
+                // Windows git defaults to rewriting line endings.
+                .args(["-c", "core.autocrlf=false", "apply", "p.patch"])
                 .current_dir(dir.path())
                 .env("GIT_CEILING_DIRECTORIES", dir.path().parent().unwrap())
                 .status()
