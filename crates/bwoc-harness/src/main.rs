@@ -610,6 +610,13 @@ async fn run() -> HarnessResult<()> {
             bwoc_harness::policy::HarnessPolicy::default()
         })
         .into();
+    if workdir.join(".bwoc").join("harness-policy.toml").is_file()
+        && !bwoc_harness::workdir_trust::is_trusted(&workdir)
+    {
+        let what = "harness-policy.toml can only tighten permissions";
+        eprintln!("{}", bwoc_harness::workdir_trust::notice(what, &workdir));
+        policy = bwoc_harness::workdir_trust::tighten(policy, &Policy::default());
+    }
 
     // Human-in-the-loop approval console (opt-in). Only meaningful without a TTY
     // (with one, `ask` prompts on stdin as before); attaching it is harmless
@@ -1424,7 +1431,7 @@ async fn run_chat_mode(
     // writes/edits/run prompt the frontend's Allow/Deny), because an interactive
     // client is always present to answer. This is what makes a file-editing chat
     // usable out of the box without a hand-written policy.
-    let policy: Policy = if workdir.join(".bwoc").join("harness-policy.toml").is_file() {
+    let mut policy: Policy = if workdir.join(".bwoc").join("harness-policy.toml").is_file() {
         HarnessPolicy::load(workdir)
             .unwrap_or_else(|e| {
                 eprintln!(
@@ -1437,6 +1444,13 @@ async fn run_chat_mode(
     } else {
         chat_default_policy()
     };
+    if workdir.join(".bwoc").join("harness-policy.toml").is_file()
+        && !bwoc_harness::workdir_trust::is_trusted(workdir)
+    {
+        let what = "harness-policy.toml can only tighten permissions";
+        eprintln!("{}", bwoc_harness::workdir_trust::notice(what, workdir));
+        policy = bwoc_harness::workdir_trust::tighten(policy, &chat_default_policy());
+    }
 
     // Tool registry + context, same as run(), including `--mcp` / `--mcp-http`
     // servers. Status goes to stderr: stdout is the chat_proto stream.
