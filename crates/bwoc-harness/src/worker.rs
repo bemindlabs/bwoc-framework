@@ -50,6 +50,12 @@ pub struct WorkerSpec {
     /// runs in the same environment as the lead that spawned it. Absolute
     /// paths: the worker's cwd is its own worktree, not the lead's.
     pub skills: Vec<PathBuf>,
+    /// How deep this worker sits in the task tree, and the deepest level the
+    /// tree may reach. A worker below the limit is told it may decompose its
+    /// task into `<worktree>/.bwoc/subtasks.jsonl`, which the queue drains as
+    /// tasks of its own (Phase 8, 3.24).
+    pub depth: u8,
+    pub max_depth: u8,
 }
 
 /// Lead-level configuration shared across spawned workers.
@@ -70,6 +76,12 @@ pub struct WorkerConfig {
     /// workers inherit its runtime — otherwise a skill-capable agent spawns
     /// workers that cannot use any skill (Phase 8, recursive harnessing).
     pub skills: Vec<PathBuf>,
+    /// Where child worktrees are cut from, and the deepest level a task tree
+    /// may reach. `max_depth = 0` means a worker never decomposes; a positive
+    /// depth lets a worker hand work back to the queue instead of doing it.
+    pub repo_root: Option<PathBuf>,
+    pub worktree_base: Option<PathBuf>,
+    pub max_depth: u8,
 }
 
 impl Default for WorkerConfig {
@@ -83,6 +95,9 @@ impl Default for WorkerConfig {
             cost_per_1m: None,
             vetted_mode: None,
             skills: Vec::new(),
+            repo_root: None,
+            worktree_base: None,
+            max_depth: 0,
         }
     }
 }
@@ -156,13 +171,24 @@ impl SubprocessRunner {
 /// Pure (no process spawn) so the flag-propagation logic is unit-testable:
 /// every scalar lead flag is forwarded only when set, leaving an unset flag at
 /// the worker's own default rather than pinning it to a sentinel.
+/// What a worker is told when it may hand work back: the exact file the queue
+/// reads after the worker exits, and the shape of a line in it.
+pub const SUBTASK_HINT: &str = "\n\nIf this task is too large for one pass, write \
+`.bwoc/subtasks.jsonl` in your worktree — one JSON object per line, \
+{\"id\": \"kebab-case-id\", \"title\": \"what to do\"} — and each line becomes a task of \
+its own. Do not write that file unless you mean it: those tasks run.";
+
 fn build_worker_argv(spec: &WorkerSpec) -> Vec<OsString> {
     // OsString end-to-end so the worktree path is passed verbatim (a lossy
     // `to_string_lossy()` could corrupt a non-UTF8 path and point the worker at
     // the wrong directory). Flag names + scalar values are ASCII.
+    let mut prompt = spec.prompt.clone();
+    if spec.depth < spec.max_depth {
+        prompt.push_str(SUBTASK_HINT);
+    }
     let mut argv: Vec<OsString> = vec![
         "--task".into(),
-        spec.prompt.clone().into(),
+        prompt.into(),
         "--workdir".into(),
         spec.worktree.clone().into_os_string(),
         "--model".into(),
@@ -318,7 +344,38 @@ mod tests {
             cost_per_1m: None,
             vetted_mode: None,
             skills: Vec::new(),
+            depth: 0,
+            max_depth: 0,
         }
+    }
+
+    #[test]
+    fn argv_tells_a_worker_it_may_decompose_only_below_the_limit() {
+        let tmp = TempDir::new().unwrap();
+        let mut s = spec(tmp.path());
+        s.depth = 0;
+        s.max_depth = 2;
+        let argv = build_worker_argv(&s);
+        let task = argv
+            .iter()
+            .position(|a| a.to_str() == Some("--task"))
+            .and_then(|i| argv.get(i + 1))
+            .and_then(|a| a.to_str())
+            .unwrap()
+            .to_string();
+        assert!(task.contains("subtasks.jsonl"), "prompt: {task}");
+
+        // At the limit, the same worker is told nothing: it must finish.
+        s.depth = 2;
+        let argv = build_worker_argv(&s);
+        let task = argv
+            .iter()
+            .position(|a| a.to_str() == Some("--task"))
+            .and_then(|i| argv.get(i + 1))
+            .and_then(|a| a.to_str())
+            .unwrap()
+            .to_string();
+        assert!(!task.contains("subtasks.jsonl"), "prompt: {task}");
     }
 
     #[test]
