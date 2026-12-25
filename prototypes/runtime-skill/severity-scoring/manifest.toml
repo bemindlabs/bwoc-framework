@@ -1,6 +1,6 @@
 [skill]
 name        = "severity-scoring"
-version     = "0.1.0"
+version     = "0.2.0"
 description = "Compute the exact CVSS v3.1 base score, severity label and our remediation deadline (SLA) for one or more findings from their CVSS v3.1 vectors. Use it instead of working scores out yourself."
 maturity    = "L1"
 

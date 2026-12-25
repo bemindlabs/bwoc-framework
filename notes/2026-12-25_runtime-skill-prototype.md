@@ -28,6 +28,20 @@ The control task (an unrelated edit) passed 5/5 in every arm on the large model.
 - Every arm runs under the harness's untrusted-turn gate, so the document arms could not run a script of their own. A backend with a free shell may close part of the gap.
 - One skill, two models, few repeats on the small one.
 
+## Second pass — schema 0.2
+
+The first pass left the tool schema with one short example and no meaning for any metric. Skill 0.2 adds that meaning: what `N/A/L/P` mean for `AV`, `L/H` for `AC`, `N/L/H` for `PR`, `N/R` for `UI`, `U/C` for `S`, `N/L/H` for `C`, `I`, `A`. Only the `runtime` arm changes, so only it was re-run.
+
+| Model | Input | v0.1 | v0.2 |
+|---|---|---|---|
+| `deepseek-v4.1-flash` (cloud) | prose | 5/5, 100%, 74s | 3/3, 100%, 12s |
+| `qwen3-coder` 30B (CPU) | prose | 0/2, 38%, 381s | 0/2, 67%, 234s |
+| `qwen3-coder` 30B (CPU) | vectors | 2/2, 100%, 170s | 2/2, 100%, 240s |
+
+- P4's `AV:A` is now read correctly, and P3 holds. P1 regressed from 7.1 to 6.3, which `UI:R` or `AV:A` alone would each explain, so the misread moved rather than went away.
+- Two identical rounds per cell on the small model; the 67% is stable across both.
+- The metric text is worth keeping — it costs six lines and is the part a tool can enforce — but it does not make a 30B model read prose correctly. That reinforces the first-pass decision; it does not change it.
+
 ## Decisions
 
 - Only the part that must compute or be enforced becomes runtime. Local facts stay as text; general advice should go.

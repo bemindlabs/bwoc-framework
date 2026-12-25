@@ -9,7 +9,7 @@
           "id": { "type": "string" },
           "vector": {
             "type": "string",
-            "description": "CVSS v3.1 base vector, e.g. AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N"
+            "description": "CVSS v3.1 base vector for this finding, e.g. AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N. Read each metric off the finding: AV N=over a network or the internet, A=only from the same local network segment, L=needs a local account or shell on the machine, P=physical access. AC L=no special conditions, H=needs a hard-to-hit window, race or other special preparation. PR N=no credential, L=an ordinary user account, H=admin or root. UI N=no other person has to act, R=a victim must click or otherwise act. S U=the impact stays in the vulnerable component's own security authority, C=the impacted component belongs to a different authority (e.g. flaw in the web server, damage in the victim's browser or in the underlying OS). C, I, A N=none, L=some, H=total loss."
           }
         },
         "required": ["id", "vector"]
