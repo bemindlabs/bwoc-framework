@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Fixed
+
+- `bwoc doctor` no longer says a vendor-CLI agent will "be a violation in 4.0.0": 4.0.0 shipped and the runtime rule applies to skills, so the agent-backend warning says what it is — an agent with no BWOC runtime.
+
 ## [v2026.12.25-2] — 2026-12-25 — 4.0.0
 
 **The environment becomes the contract.** An agent that is only prose is out of support: a skill that claims work must be a program, a skill that runs must be trusted at its exact content, and the entry points deprecated across 3.x are gone. The release ships the migration that makes the first rule survivable, and the measurements that justified it are in `notes/2026-12-25_runtime-skill-prototype.md`.
