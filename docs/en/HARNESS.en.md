@@ -260,6 +260,8 @@ The harness prints the line to add. `deepMemoryCmd` also runs with a scrubbed en
 
 `bwoc acp` speaks the [Agent Client Protocol](https://agentclientprotocol.com) (v1) on stdio; point an ACP-capable editor at it. It resolves backend and model as bare `bwoc` does and drives one `bwoc-harness --chat` per session, so guardrails and permissions are unchanged. Permissions are asked in the editor, once per call, with no bypass mode. A prompt carrying an attached or linked resource is treated as untrusted input. Client-supplied MCP servers, extra directories and images are refused, as is a session rooted at `/`, your home directory or the bwoc home. There is no session loading yet, and vendor-CLI backends are not supported.
 
+`bwoc mcp-session` offers one such session over MCP (stdio) to another agent, in the directory the server was started in. The caller is usually a model, so its prompts are untrusted input and every permission request is denied; no tool approves one.
+
 ---
 
 ## `.bwoc/harness-policy.toml` Schema

@@ -48,6 +48,7 @@ mod jira;
 mod livecheck;
 mod log;
 mod loop_cmd;
+mod mcp_session;
 mod memory;
 mod migrate;
 mod monitor;
@@ -274,6 +275,9 @@ enum Commands {
     /// Serve the Agent Client Protocol on stdio, so an editor can drive a
     /// `bwoc` coding session. Started by the editor, not by hand.
     Acp,
+    /// Offer one `bwoc` coding session in this directory over MCP (stdio), so
+    /// another agent can prompt it. Tools that need permission are denied.
+    McpSession,
     /// Bare `bwoc` conversations in the current directory: list / fork / rm.
     /// (`bwoc sessions` lists running agent processes instead.)
     #[command(subcommand)]
@@ -2953,6 +2957,7 @@ fn main() -> ExitCode {
 
     match command {
         Some(Commands::Acp) => ExitCode::from(u8::try_from(acp::run()).unwrap_or(1)),
+        Some(Commands::McpSession) => ExitCode::from(u8::try_from(mcp_session::run()).unwrap_or(1)),
         Some(Commands::Check {
             path,
             all,

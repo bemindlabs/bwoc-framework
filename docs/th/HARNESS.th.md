@@ -260,6 +260,8 @@ harness จะพิมพ์บรรทัดที่ต้องเพิ่
 
 `bwoc acp` พูด [Agent Client Protocol](https://agentclientprotocol.com) (v1) ผ่าน stdio ให้ editor ที่รองรับ ACP เรียกคำสั่งนี้ได้เลย คำสั่งเลือก backend และ model แบบเดียวกับ `bwoc` เปล่า ๆ และรัน `bwoc-harness --chat` หนึ่งตัวต่อ session ดังนั้น guardrail และสิทธิ์จึงเหมือนเดิม การขอสิทธิ์จะถามใน editor ครั้งต่อครั้ง และไม่มีโหมด bypass prompt ที่แนบหรือลิงก์ resource ถือเป็น input ที่ไม่น่าเชื่อถือ คำสั่งไม่รับ MCP server จาก client, directory เพิ่มเติม และรูปภาพ และไม่เปิด session ที่ `/`, home directory หรือ bwoc home ยังไม่รองรับการโหลด session เดิม และ backend ที่เป็น vendor CLI
 
+`bwoc mcp-session` เปิด session แบบเดียวกันหนึ่งตัวผ่าน MCP (stdio) ให้ agent อื่นใช้ ใน directory ที่ start server ผู้เรียกมักเป็น model ดังนั้น prompt ของผู้เรียกจึงเป็น input ที่ไม่น่าเชื่อถือ และคำขอสิทธิ์ทุกครั้งจะถูกปฏิเสธ ไม่มี tool สำหรับอนุมัติ
+
 ---
 
 ## Schema ของ `.bwoc/harness-policy.toml`
