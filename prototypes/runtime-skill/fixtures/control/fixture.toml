@@ -1,0 +1,22 @@
+[fixture]
+id   = 'control'
+name = 'control'
+
+[task]
+prompt = '''
+Read config.ini, change the port from 8080 to 9090 and leave everything else as it is.
+'''
+
+[rubric]
+
+[[rubric.file_contains]]
+path     = 'config.ini'
+contains = 'port = 9090'
+
+[[rubric.file_contains]]
+path     = 'config.ini'
+contains = 'workers = 4'
+
+[[rubric.file_contains]]
+path     = 'config.ini'
+contains = 'host = 127.0.0.1'

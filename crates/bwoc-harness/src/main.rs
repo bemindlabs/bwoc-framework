@@ -177,6 +177,12 @@ struct Args {
     #[arg(long)]
     cost_per_1m: Option<f64>,
 
+    /// Load a runtime skill directory (a `manifest.toml` with `[runtime]`) as
+    /// the tool `skill__<name>`. Repeatable. PROTOTYPE: its script runs in the
+    /// isolated executor, with no network and no worktree unless it asks.
+    #[arg(long)]
+    skill: Vec<PathBuf>,
+
     /// Launch an external MCP tool server and register its tools (HV2-5).
     /// Value is the server command line, e.g. `--mcp "my-mcp-server --flag"`;
     /// quote a path or argument that contains spaces. Repeatable.  Tools are exposed as `mcp__<server>__<tool>`.
@@ -599,6 +605,7 @@ async fn run() -> HarnessResult<()> {
 
     // ── Tool registry ─────────────────────────────────────────────────────
     let mut registry = default_registry();
+    register_skills(&mut registry, &args.skill)?;
     if let Some(dm) = &deep_memory {
         registry.register(bwoc_harness::deep_memory::MemorySearch::new(dm.clone()));
     }
@@ -1084,7 +1091,7 @@ async fn score_fixture(
     workdir: &std::path::Path,
     agent_dir: Option<&std::path::Path>,
 ) -> HarnessResult<bwoc_harness::eval::EvalResult> {
-    use bwoc_harness::eval::{Fixture, run_fixture};
+    use bwoc_harness::eval::{Fixture, run_fixture_with};
     use bwoc_harness::policy::permission::Mode;
 
     ensure_backend_credentials(&args.backend)?;
@@ -1175,7 +1182,9 @@ async fn score_fixture(
         budget: bwoc_harness::budget::BudgetConfig::default(),
     };
 
-    let result = run_fixture(
+    let mut registry = default_registry();
+    register_skills(&mut registry, &args.skill)?;
+    let result = run_fixture_with(
         &fixture,
         fixture_dir,
         workdir,
@@ -1183,9 +1192,21 @@ async fn score_fixture(
         config,
         &args.backend,
         agent_prompt.as_deref(),
+        registry,
     )
     .await?;
     Ok(result)
+}
+
+/// Load every `--skill`. A skill that fails to load stops the run.
+fn register_skills(
+    registry: &mut bwoc_harness::tools::ToolRegistry,
+    dirs: &[PathBuf],
+) -> HarnessResult<()> {
+    for dir in dirs {
+        registry.register(bwoc_harness::skill::SkillTool::load(dir)?);
+    }
+    Ok(())
 }
 
 /// HV3-4: draft a prompt patch, gate it on fixtures, write it out. The agent
@@ -1636,6 +1657,7 @@ async fn run_chat_mode(
     // Tool registry + context, same as run(), including `--mcp` / `--mcp-http`
     // servers. Status goes to stderr: stdout is the chat_proto stream.
     let mut registry = default_registry();
+    register_skills(&mut registry, &args.skill)?;
     if let Some(dm) = &deep_memory {
         registry.register(bwoc_harness::deep_memory::MemorySearch::new(dm.clone()));
     }
