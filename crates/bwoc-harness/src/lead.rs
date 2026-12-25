@@ -208,6 +208,8 @@ pub async fn run_lead(
                 task: task.clone(),
                 worktree_path: worktree.clone(),
                 result_tx: tx,
+                // The lead submits every task at the root of the tree.
+                depth: 0,
             };
             if let Err(e) = queue.submit(item).await {
                 eprintln!("[bwoc-harness] lead: submit failed for `{}`: {e}", task.id);
