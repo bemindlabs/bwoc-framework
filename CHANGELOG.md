@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Added
 
 - `bwoc check` validates a skill's `[runtime]` table (`run`, `script`, `input`, `files`, `timeout_secs`, unknown keys rejected) and warns when a skill names operations in `[contract].exposes` but has no runtime — a document, not a tool. The warning becomes a violation in 4.0.0 (ROADMAP Phase 8).
+- `bwoc doctor` reports each active agent's runtime resolution: a harness-driven backend passes when `bwoc-harness` is present, and a vendor-CLI backend warns that the agent runs its own tools, so it has no BWOC runtime, sandbox or skills. A warning today, a violation in 4.0.0 (ROADMAP Phase 8).
 
 ## [v2026.12.25-1] — 2026-12-25 — 3.18.1
 
