@@ -1543,9 +1543,11 @@ pub fn audit_skill_manifest(skill_dir: &Path) -> AuditReport {
             .push("[runtime] has wrong type — expected a table".to_string()),
         None => {
             if let Some(n) = exposes_count {
-                report.warnings.push(format!(
+                report.violations.push(format!(
                     "[contract].exposes names {n} operation(s) but there is no [runtime] table — \
-                     the skill is a document, not a tool (Phase 8: a violation from 4.0.0)"
+                     a skill that claims work must be a program. Write the program and declare \
+                     it, or stop claiming the operations (bwoc migrate <workspace> --to 4 writes \
+                     a stub you can replace)"
                 ));
             }
         }
@@ -5145,6 +5147,10 @@ mod tests {
         let dir = root.join("modules/skills").join(name);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("manifest.toml"), body).unwrap();
+        // A fixture that declares [runtime] names these two; writing them always
+        // keeps the helper usable for both shapes.
+        fs::write(dir.join("run.py"), "print(1)").unwrap();
+        fs::write(dir.join("in.json"), "{\"type\":\"object\"}").unwrap();
         dir
     }
 
@@ -5176,6 +5182,11 @@ maturity    = "L1"
 [contract]
 requires    = []
 exposes     = ["document", "sync"]
+
+[runtime]
+run         = ["python3"]
+script      = "run.py"
+input       = "in.json"
 "#,
         );
         let report = audit_skill_manifest(&dir);
@@ -5234,7 +5245,7 @@ timeout_secs = 10
     }
 
     #[test]
-    fn audit_skill_exposes_without_runtime_warns() {
+    fn audit_skill_exposes_without_runtime_fails() {
         let dir = write_skill_manifest(
             "runtime-missing",
             "document-only",
@@ -5250,18 +5261,18 @@ exposes     = ["score", "rank"]
         );
         let report = audit_skill_manifest(&dir);
         assert!(
-            report.violations.is_empty(),
-            "3.19 warns, it does not fail, got: {:?}",
+            report
+                .violations
+                .iter()
+                .any(|v| v.contains("no [runtime] table")
+                    && v.contains("2 operation(s)")
+                    && v.contains("bwoc migrate")),
+            "4.0.0 makes it a violation naming the migration, got: {:?}",
             report.violations
         );
         assert!(
-            report
-                .warnings
-                .iter()
-                .any(|w| w.contains("no [runtime] table")
-                    && w.contains("2 operation(s)")
-                    && w.contains("4.0.0")),
-            "expected the runtime warning, got: {:?}",
+            !report.warnings.iter().any(|w| w.contains("[runtime]")),
+            "it is a violation, not also a warning: {:?}",
             report.warnings
         );
         let _ = fs::remove_dir_all(dir.parent().unwrap().parent().unwrap().parent().unwrap());
@@ -6516,7 +6527,8 @@ token = ""
             "ok-gate",
             "[skill]\nname = \"ok-gate\"\nversion = \"0.1.0\"\n\
              description = \"x\"\nmaturity = \"L1\"\n\n\
-             [contract]\nexposes = [\"op\"]\n\n[gates]\nverify = \"bwoc check --all\"\n",
+             [contract]\nexposes = [\"op\"]\n\n[gates]\nverify = \"bwoc check --all\"\n\n\
+             [runtime]\nrun = [\"python3\"]\nscript = \"run.py\"\ninput = \"in.json\"\n",
         );
         let report = audit_skill_manifest(&dir);
         assert!(
@@ -6654,6 +6666,11 @@ maturity    = "L1"
 requires         = []
 requires_plugins = ["jira", "workflow"]
 exposes          = ["propose-sprint"]
+
+[runtime]
+run              = ["python3"]
+script           = "run.py"
+input            = "in.json"
 "#,
         );
         let report = audit_skill_manifest(&dir);

@@ -7,3 +7,10 @@ maturity    = "L1"
 [contract]
 requires    = []
 exposes     = ["query_brain", "refresh_brain"]
+
+[runtime]
+run = ["python3", "-I"]
+script = "run.py"
+input = "input.schema.json"
+files = "none"
+timeout_secs = 10
