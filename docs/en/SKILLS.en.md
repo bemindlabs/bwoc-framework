@@ -8,7 +8,7 @@ nav_order: 11
 
 A **framework skill** is a capability the framework recommends as a baseline that an agent can opt into. It is the "standard library" of agent behaviors — well-defined, verifiable, neutral across backends, discoverable through one manifest format.
 
-This spec defines the manifest format, invocation contract, discovery mechanism, and verification gates. The framework ships five skills under [`modules/skills/`](../../modules/skills/README.md); each is prose guidance an agent opts into.
+This spec defines the manifest format, invocation contract, discovery mechanism, and verification gates. The framework ships five skills under [`modules/skills/`](../../modules/skills/README.md); each is prose guidance an agent opts into. A skill may also declare a `[runtime]` table and become a callable tool instead of guidance — see [Runtime skills](#runtime-skills).
 
 > [!abstract] Status: initial scaffold. Manifest tables below are normative and audited by `bwoc check`; the init/invoke/teardown lifecycle and spawn-time resolution are specified, not enforced by the runtime; prose may be refined as story BWOC-1..3 work refines the contract.
 
@@ -60,6 +60,13 @@ exposes          = ["document", "sync"]            # required — named operatio
 
 [gates]
 verify      = "<shell command>"   # optional — exits 0 iff the skill works here; must not call `bwoc skill verify`
+
+[runtime]                          # optional — makes the skill a callable tool (see "Runtime skills")
+run          = ["python3", "-I"]   # interpreter; the script path is appended
+script       = "run.py"            # the program, read once at load
+input        = "input.schema.json" # JSON Schema for the tool's arguments
+files        = "none"              # or "worktree"
+timeout_secs = 10
 ```
 
 ### Field reference
@@ -74,10 +81,39 @@ verify      = "<shell command>"   # optional — exits 0 iff the skill works her
 | `[contract]` | `requires_plugins` | no (default `[]`) | array of strings | Plugin **kinds** this skill needs enabled in the workspace; checked by `bwoc skill verify` (spawn-time resolution specified, not enforced) (see [Skill-on-plugin dependency](#skill-on-plugin-dependency)) |
 | `[contract]` | `exposes` | yes (non-empty) | array of strings | Named operations the skill makes available to its caller; an empty array fails `bwoc check` |
 | `[gates]` | `verify` | no | string (shell command) | Command run by `bwoc skill verify <name> --run-gates`; exits 0 iff the skill works in this environment. It must not invoke `bwoc skill verify` itself — the recursion guard refuses the nested call, so `bwoc check` reports it as a violation |
+| `[runtime]` | `run` | conditional | array of strings (non-empty) | Interpreter and its flags; the script path is appended. Required when `[runtime]` is present |
+| `[runtime]` | `script` | conditional | string (plain file name) | The program, read once at load. Must be a file in the skill directory — no `..`, no absolute path |
+| `[runtime]` | `input` | conditional | string (plain file name) | JSON Schema for the tool's arguments, read at load |
+| `[runtime]` | `files` | no (default `none`) | enum `none` \| `worktree` | `none` gives the script a private temp directory; `worktree` lets it see the turn's worktree |
+| `[runtime]` | `timeout_secs` | no (default `30`) | integer 1..=120 | Killed, with its process group, when it exceeds this |
+
+An unknown key under `[runtime]` is a violation in both `bwoc check` and the loader — the two must agree, or a manifest would pass the audit and fail to load.
 
 ### Neutrality constraint (HARD)
 
 Manifest values **must not** name a specific vendor, model, or backend CLI. A skill that only works on one backend belongs as that backend's integration plugin, not as a framework skill. This is the same **Samānattatā** rule that `bwoc check` already enforces on `AGENTS.md`.
+
+---
+
+## Runtime skills
+
+> [!warning] Prototype, opt-in, not the shipped default. `bwoc-harness --skill <dir>` is the only loader; nothing is discovered, and there is no remembered trust decision yet.
+
+A skill whose manifest has a `[runtime]` table becomes a callable tool named `skill__<name>`, with the manifest's `description` and the `input` schema as its parameters. The skill stops being prose an agent may read and becomes an operation the runtime exposes.
+
+What the loader guarantees:
+
+| Guarantee | How |
+|---|---|
+| The script cannot change under the agent | Read once at load; an edit on disk mid-session changes nothing |
+| No shell, no network | `run` is executed directly (argv), with a scrubbed environment and a fixed `PATH` |
+| No worktree unless asked | `files = "none"` runs in a private temp directory |
+| Bounded run | `timeout_secs` (clamped to 120) kills the process group |
+| No tool it was not given | Arguments arrive as JSON on stdin; it cannot call other tools |
+
+What it does **not** guarantee: that the script is correct. Whether the skill works is `bwoc skill verify`'s question, and whether it is safe to load is the operator's — one `--skill` naming a directory.
+
+A skill that names operations in `[contract].exposes` but has no `[runtime]` is a **document**, not a tool. `bwoc check` warns about that split today and will call it a violation in 4.0.0 — see ROADMAP Phase 8.
 
 ---
 
