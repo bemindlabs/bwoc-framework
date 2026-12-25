@@ -129,10 +129,15 @@ public surface จะถูกลบก็ต่อเมื่อผ่าน r
    ไม่ใช่ deprecation แต่คือการลบทิ้งที่มีขั้นตอนเพิ่ม
 3. **ลบที่ major ถัดไป** ซึ่งมันจะกลายเป็น violation หรือ error
 
-สำหรับ **คำสั่ง CLI** ขั้นที่ 2 คือข้อความหนึ่งบรรทัดทาง **stderr** ที่บอกคำสั่งที่มาแทน —
-``bwoc notes list: deprecated — use `bwoc doc list notes` (removal in 4.0)`` รูปแบบเดิม
-ถูกแปลงเป็นคำสั่ง canonical ก่อน dispatch ดังนั้น stdout, `--json` และ exit code
-จึงเหมือนคำสั่งที่มาแทนทุก byte script ที่ยังย้ายไม่ได้ให้ตั้ง `BWOC_NO_DEPRECATION_WARNINGS=1`
+สำหรับ **คำสั่ง CLI** ขั้นที่ 2 คือข้อความหนึ่งบรรทัดทาง **stderr** ที่บอกคำสั่งที่มาแทน
+(``bwoc notes list: deprecated — use `bwoc doc list notes` (removal in 4.0)``) รูปแบบเดิม
+ถูกแปลงเป็นคำสั่ง canonical ก่อน dispatch เพื่อให้ stdout, `--json` และ exit code เหมือนกันทุก byte
+
+**ลบแล้วใน 4.0.0** ทุก entry point ในตารางด้านล่างหายไปแล้ว variant ไม่มีอยู่จริง
+`bwoc notes list` จึงเป็น clap usage error (exit 2) ไม่ใช่การแปลงคำสั่ง และ
+`BWOC_NO_DEPRECATION_WARNINGS` ก็หายไปด้วยเพราะไม่มีอะไรให้ปิดเสียง TUI `bwoc dashboard`
+ถูกลบเช่นกัน — `bwoc fleet` และ `bwoc chat <agent> --tui --fleet` ครอบคลุมแทน
+และ `dashboard.rs` ไม่มีใน release แล้ว
 
 **default เข้มขึ้นภายใน major เดียวกันได้แค่ระดับ warning** อะไรก็ตามที่เริ่ม *refuse*
 (ข้อความ คำสั่ง หรือการ load) ต้องมี opt-in ชัดเจนจนถึง major ถัดไป ข้อยกเว้นที่บันทึกไว้:
@@ -141,24 +146,16 @@ trust gate Kalyāṇamitta ของ daemon ทำงานแบบ warn โด
 โดยตั้งใจ ติดธงใน CHANGELOG; ตั้ง `BWOC_TRUST_GATING=warn` เพื่อกลับพฤติกรรมเดิม
 (ดู [`trust.th.md` §Gating ของ daemon](../../modules/agent-template/interconnect/trust.th.md#gating-ของ-daemon-bwoc_trust_gating))
 
-### Deprecated in 3.2 (removed in 4.0)
+### ลบแล้วใน 4.0.0
 
-| Deprecated | ใช้แทนด้วย |
+| ที่ถูกลบ | ใช้แทนด้วย |
 |---|---|
 | `bwoc notes <new\|list\|view> …` | `bwoc doc <new\|list\|view> notes …` |
 | `bwoc retro <new\|list\|view> …` | `bwoc doc <new\|list\|view> retrospectives …` |
 | `bwoc research <new\|list\|view> …` | `bwoc doc <new\|list\|view> research …` |
 | `bwoc tasks [--agent] [--state] [--json]` | `bwoc task list --all [--agent] [--state] [--json]` |
 | `bwoc memory t2-search <query> <agent>` | `bwoc memory search <query> <agent> --tier 2` |
-
-### Deprecated in 3.4 (removed in 4.0)
-
-| Deprecated | ใช้แทนด้วย |
-|---|---|
-| `bwoc dashboard` | `bwoc fleet` (ภาพรวมสถานะ) หรือ `bwoc chat <agent> --tui --fleet` (session สดของทุก agent ใน TUI เดียว ไม่ต้องใช้ tmux) |
-
-`bwoc dashboard` ไม่มีคำสั่งที่มาแทนแบบหนึ่งต่อหนึ่งให้แปลงไปได้ จึงยังรัน TUI ของตัวเองต่อไปจนถึง 4.0
-และแค่พิมพ์ข้อความเตือนทาง stderr
+| `bwoc dashboard` | `bwoc fleet` (ภาพรวมสถานะ) หรือ `bwoc chat <agent> --tui --fleet` |
 
 ปลั๊กอินมี contract รุ่นของตัวเอง: `[plugin].compat` เป็น semver range ที่มีขอบบน
 บังคับใช้ตั้งแต่ 3.0 ดู [`PLUGINS.th.md` §Stability](PLUGINS.th.md#stability)
