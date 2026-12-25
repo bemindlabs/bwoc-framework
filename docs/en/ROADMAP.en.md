@@ -308,7 +308,7 @@ That thesis already has a product on this machine — Mind (`mind`, MindHub) —
 | `[runtime]` in the skill manifest — `run`, `script`, `input`, `files` (`none` \| `worktree`), `timeout_secs`; the loader and `bwoc skill run`; the script is read once at load and runs with no shell, no network and no worktree unless asked | 3.19 |
 | `bwoc check` reports a skill whose `[contract].exposes` is non-empty and has no `[runtime]` (warning first) | 3.19 |
 | `docs/{en,th}/SKILLS.*.md` — the runtime table, its limits and the loading rule, in both languages | 3.19 |
-| An agent must resolve to a runnable runtime: a declared backend the harness can drive with tools. A chat-only vendor CLI does not count; without one the agent is an **artifact**, not an agent. `bwoc check` warns | 3.20 |
+| An agent must resolve to a runnable runtime: the backend it is registered with must be one the harness drives with tools. A vendor CLI does not count — it runs its own tools, so the agent has no BWOC runtime. `bwoc doctor` reports it per agent; no manifest key is added | 3.20 |
 | `bwoc migrate --to 4` converts a document-only skill into `facts` or a runtime stub; it never drops one silently | 3.21 |
 | A `facts` kind for what stays text — SLA tables, scopes, who approves: data, not logic | 3.21 |
 | Loading a skill with `[runtime]` needs one explicit operator decision, remembered per skill and content hash | 3.22 |
