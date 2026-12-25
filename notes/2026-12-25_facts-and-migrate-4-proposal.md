@@ -33,7 +33,7 @@ tags: [type/facts]
 | … | … | … |
 ```
 
-Frontmatter only because every other doc kind has it; the body is deliberately a table.
+No frontmatter: the built-in templates are plain Markdown (checked while implementing it in #663), so `facts` matches them rather than inventing a difference.
 
 **What belongs here, and what does not.** Belongs: our SLA table, a scope boundary, who approves what, which model a workspace pins. Does not belong: how to think, checklists, advice — the Phase 8 decision is that general guidance goes, not that it moves house.
 
