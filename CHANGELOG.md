@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- **Security:** a `[runtime]` skill must be trusted before it runs. `bwoc skill trust <dir>` pins `<sha256>  <dir>` in `~/.bwoc/trusted-skills`, the hash covering the script, its argument schema and the `[runtime]` values that change behaviour; editing any of them needs trusting again, and the refusal names the new fingerprint. `bwoc skill untrust` removes it; `BWOC_TRUST_SKILL=1` widens trust for one process (CI, eval fixtures) (Phase 8, 3.22).
 - `bwoc skill run <name|dir>` calls a runtime skill once without a model turn: the same isolated child, jail and timeout a turn uses, with the arguments as JSON on stdin or `--args`. `bwoc-harness --skill-run` is the parent half (Phase 8, 3.19).
 - `--lead-depth N` lets a task tree grow: a worker below the limit is told it may write `.bwoc/subtasks.jsonl`, and the queue runs each line as a task of its own — its own worktree, and the skills, model and budget that worker was given. `0` (default) keeps a flat tree (Phase 8, 3.24).
 - A Saṅgha lead's workers inherit its runtime: every `--skill` the lead was given is forwarded to each worker as an absolute path, alongside the model, budgets and vetted mode it already forwarded. Capability now reaches the child, which is the first half of recursive harnessing (Phase 8, 3.23).

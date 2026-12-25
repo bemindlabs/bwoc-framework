@@ -111,6 +111,12 @@ skill ที่ manifest มีตาราง `[runtime]` จะกลายเ
 
 สิ่งที่ไม่รับประกัน: script ถูกต้องหรือไม่ — นั่นเป็นคำถามของ `bwoc skill verify` และปลอดภัยพอจะโหลดหรือไม่ เป็นของ operator ที่ระบุ `--skill` หนึ่งไดเรกทอรี
 
+**runtime skill ต้องได้รับความไว้ใจก่อนรัน** การโหลดมันคือการตัดสินใจเรื่อง *โปรแกรม* ไม่ใช่เรื่อง path:
+`bwoc skill trust <name|dir>` เขียน `<sha256>  <absolute-dir>` ลง `~/.bwoc/trusted-skills` โดย hash ครอบ
+script, schema ของ argument และค่า `[runtime]` ที่เปลี่ยนพฤติกรรม — ไม่รวมข้อความร้อยแก้วข้าง ๆ แก้ script
+แล้ว entry จะไม่ตรง loader จะปฏิเสธพร้อม hash ใหม่และบรรทัดที่ต้องเพิ่ม `bwoc skill untrust <name|dir>`
+ลบ entry นั้น และ `BWOC_TRUST_SKILL=1` ขยายความไว้ใจเฉพาะ process หนึ่ง ซึ่งเป็นวิธีที่ CI และ eval fixture ใช้
+
 `bwoc skill run <name|dir>` เรียก skill หนึ่งครั้งโดยไม่ต้องมี model: โหลด skill แบบเดียวกับที่ turn ทำ และรัน script ใน isolated child ตัวเดียวกัน สิ่งที่พิมพ์ออกมาจึงเป็นสิ่งที่ skill จะทำจริง — script ที่ต้องใช้ network หรือ worktree จะล้มที่นี่เหมือนที่ล้มใน turn argument คือ JSON ทาง stdin หรือใช้ `--args`
 
 skill ที่ประกาศ operation ใน `[contract].exposes` แต่ไม่มี `[runtime]` คือ **เอกสาร** ไม่ใช่ tool `bwoc check` เตือนเรื่องนี้อยู่ และจะกลายเป็น violation ใน 4.0.0 — ดู ROADMAP Phase 8
@@ -263,6 +269,9 @@ bwoc skill show <name> --json
 
 bwoc skill verify <name>            # รันคำสั่งจาก [gates]
 bwoc skill verify --all             # verify ทุก skill ที่ติดตั้ง
+
+bwoc skill trust <name|dir>         # อนุมัติเนื้อหาชุดนี้เป๊ะ ๆ (fingerprint)
+bwoc skill untrust <name|dir>       # ถอนการอนุมัติ
 
 bwoc skill run <name|dir>           # เรียก runtime skill หนึ่งครั้ง โดยไม่มี model turn
 bwoc skill run <dir> --args '<json>' # ส่ง argument ทาง flag แทน stdin

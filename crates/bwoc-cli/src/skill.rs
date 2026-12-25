@@ -62,6 +62,13 @@ pub struct RunArgs {
     pub workdir: Option<PathBuf>,
 }
 
+/// `bwoc skill trust|untrust` — one runtime skill, by name or directory.
+#[derive(Debug, Clone)]
+pub struct TrustArgs {
+    pub common: CommonArgs,
+    pub skill: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct VerifyArgs {
     pub common: CommonArgs,
@@ -86,6 +93,20 @@ struct ManifestRaw {
     contract: ContractSection,
     #[serde(default)]
     gates: GatesSection,
+    /// Present when the skill is a tool rather than a document (Phase 8).
+    #[serde(default)]
+    runtime: Option<RuntimeSection>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct RuntimeSection {
+    run: Vec<String>,
+    script: String,
+    input: String,
+    #[serde(default)]
+    files: Option<String>,
+    #[serde(default)]
+    timeout_secs: Option<u64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -475,6 +496,129 @@ pub fn run_list(args: ListArgs) -> i32 {
 // ---------------------------------------------------------------------------
 // `bwoc skill show <name>` ---------------------------------------------------
 // ---------------------------------------------------------------------------
+
+/// The fingerprint a trust entry pins: SHA-256 over the bytes that will run.
+///
+/// Read from disk exactly as the harness reads them, with the same defaults, so
+/// `bwoc skill trust` and the loader cannot disagree about which content was
+/// approved.
+fn fingerprint(dir: &Path, rt: &RuntimeSection) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let script = std::fs::read(dir.join(&rt.script))
+        .map_err(|e| format!("cannot read [runtime].script '{}': {e}", rt.script))?;
+    let schema = std::fs::read(dir.join(&rt.input))
+        .map_err(|e| format!("cannot read [runtime].input '{}': {e}", rt.input))?;
+    let files = rt.files.as_deref().unwrap_or("none");
+    let timeout = rt.timeout_secs.unwrap_or(30);
+    let canonical =
+        bwoc_core::skill_trust::canonical_bytes(&script, &schema, &rt.run, files, timeout);
+    Ok(format!("{:x}", Sha256::digest(&canonical)))
+}
+
+/// `bwoc skill trust <skill|dir>` — approve this exact content of a runtime skill.
+pub fn run_trust(args: TrustArgs) -> i32 {
+    let (dir, rt) = match resolve_for_trust(&args.common, &args.skill) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("bwoc skill trust: {e}");
+            return 2;
+        }
+    };
+    let hash = match fingerprint(&dir, &rt) {
+        Ok(h) => h,
+        Err(e) => {
+            eprintln!("bwoc skill trust: {e}");
+            return 2;
+        }
+    };
+    let Some(list) = bwoc_core::skill_trust::list_path() else {
+        eprintln!("bwoc skill trust: cannot resolve a home directory for the trust list");
+        return 2;
+    };
+    if bwoc_core::skill_trust::is_listed(&list, &dir, &hash) {
+        println!("already trusted: {}  {hash}", dir.display());
+        return 0;
+    }
+    let entry = bwoc_core::skill_trust::entry(&hash, &dir);
+    if let Some(parent) = list.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    use std::io::Write;
+    let wrote = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&list)
+        .and_then(|mut f| f.write_all(format!("{entry}\n").as_bytes()));
+    if let Err(e) = wrote {
+        eprintln!("bwoc skill trust: cannot write {}: {e}", list.display());
+        return 1;
+    }
+    println!("trusted {}", dir.display());
+    println!("  run          {}", rt.run.join(" "));
+    println!("  files        {}", rt.files.as_deref().unwrap_or("none"));
+    println!("  timeout_secs {}", rt.timeout_secs.unwrap_or(30));
+    println!("  fingerprint  {hash}");
+    println!("  in           {}", list.display());
+    println!("A change to the script, its schema or those values needs trusting again.");
+    0
+}
+
+/// `bwoc skill untrust <skill|dir>` — drop every entry for that directory.
+pub fn run_untrust(args: TrustArgs) -> i32 {
+    let dir = match resolve_skill_target(&args.common, &args.skill) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("bwoc skill untrust: {e}");
+            return 2;
+        }
+    };
+    let Some(list) = bwoc_core::skill_trust::list_path() else {
+        eprintln!("bwoc skill untrust: cannot resolve a home directory for the trust list");
+        return 2;
+    };
+    match bwoc_core::skill_trust::forget(&list, &dir) {
+        Ok(0) => println!("nothing to forget for {}", dir.display()),
+        Ok(n) => println!(
+            "untrusted {} ({n} entr{} removed)",
+            dir.display(),
+            if n == 1 { "y" } else { "ies" }
+        ),
+        Err(e) => {
+            eprintln!("bwoc skill untrust: cannot rewrite {}: {e}", list.display());
+            return 1;
+        }
+    }
+    0
+}
+
+/// Resolve a skill directory, accepting a path or an installed name.
+fn resolve_skill_target(common: &CommonArgs, spec: &str) -> Result<PathBuf, String> {
+    let dir = if Path::new(spec).join("manifest.toml").is_file() {
+        Path::new(spec).to_path_buf()
+    } else {
+        let root = resolve_workspace(common)?;
+        resolve_skill_path(&root, spec)?
+    };
+    // A trust entry is an absolute path; resolve once, here, so a relative
+    // invocation writes the same entry a later absolute one would match.
+    dir.canonicalize()
+        .map_err(|e| format!("cannot resolve {}: {e}", dir.display()))
+}
+
+/// Resolve a skill directory and its `[runtime]` table, failing when it has none.
+fn resolve_for_trust(common: &CommonArgs, spec: &str) -> Result<(PathBuf, RuntimeSection), String> {
+    let dir = resolve_skill_target(common, spec)?;
+    let body = std::fs::read_to_string(dir.join("manifest.toml"))
+        .map_err(|e| format!("cannot read {}: {e}", dir.join("manifest.toml").display()))?;
+    let manifest: ManifestRaw = toml::from_str(&body).map_err(|e| format!("manifest.toml: {e}"))?;
+    match manifest.runtime {
+        Some(rt) => Ok((dir, rt)),
+        None => Err(format!(
+            "'{}' has no [runtime] table — it is a document, and documents need no trust",
+            dir.display()
+        )),
+    }
+}
 
 /// Resolve what `bwoc skill run` was given: a directory holding `manifest.toml`,
 /// or a skill name installed under `<root>/modules/skills/`.

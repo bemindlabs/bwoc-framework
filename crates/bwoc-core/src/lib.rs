@@ -18,6 +18,7 @@ pub mod manifest;
 pub mod outbox;
 pub mod routing;
 pub mod schema;
+pub mod skill_trust;
 pub mod team;
 pub mod time;
 pub mod trust;

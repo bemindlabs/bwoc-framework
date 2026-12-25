@@ -341,7 +341,7 @@ mod skill_gate_tests {
         std::fs::write(d.path().join("run.sh"), "cat").unwrap();
         std::fs::write(d.path().join("in.json"), "{}").unwrap();
         let mut registry = ToolRegistry::new();
-        registry.register(crate::skill::SkillTool::load(d.path()).unwrap());
+        registry.register(crate::skill::SkillTool::load_unchecked(d.path()).unwrap());
         let mut config = LoopConfig::default();
         config.policy.default_mode = mode;
         let calls = [ToolCall {

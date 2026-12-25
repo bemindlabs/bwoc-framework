@@ -730,6 +730,12 @@ enum SkillCommand {
     /// and print its output — no model, no turn. JSON arguments come from
     /// --args, else stdin.
     Run(SkillRunArgs),
+    /// Trust this exact content of a runtime skill (fingerprint into
+    /// ~/.bwoc/trusted-skills). A change to the script, its schema or its
+    /// [runtime] values needs trusting again.
+    Trust(SkillTrustArgs),
+    /// Drop this skill's trust entry.
+    Untrust(SkillTrustArgs),
     /// Statically check skills and print each `[gates].verify` command without
     /// running it. Pass --run-gates to execute them — they come from an
     /// UNTRUSTED manifest. Exits non-zero on any failure.
@@ -859,6 +865,15 @@ struct SkillShowArgs {
     /// Emit JSON `{ workspace, skill: { ... } }` instead of the human report.
     #[arg(long)]
     json: bool,
+}
+
+#[derive(Args, Debug)]
+struct SkillTrustArgs {
+    /// Skill name under `modules/skills/`, or a path to a skill directory.
+    skill: String,
+    /// Workspace root, used only when `skill` is a bare name.
+    #[arg(long = "workspace")]
+    workspace: Option<PathBuf>,
 }
 
 #[derive(Args, Debug)]
@@ -3520,6 +3535,18 @@ fn main() -> ExitCode {
                     },
                     name: args.name,
                     json: args.json,
+                }),
+                SkillCommand::Trust(args) => skill::run_trust(skill::TrustArgs {
+                    common: skill::CommonArgs {
+                        workspace: args.workspace,
+                    },
+                    skill: args.skill,
+                }),
+                SkillCommand::Untrust(args) => skill::run_untrust(skill::TrustArgs {
+                    common: skill::CommonArgs {
+                        workspace: args.workspace,
+                    },
+                    skill: args.skill,
                 }),
                 SkillCommand::Run(args) => skill::run_run(skill::RunArgs {
                     common: skill::CommonArgs {
