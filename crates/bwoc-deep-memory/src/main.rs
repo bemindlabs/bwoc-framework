@@ -10,7 +10,7 @@ use std::process::ExitCode;
 
 use bwoc_deep_memory::embed::HttpEmbedder;
 use bwoc_deep_memory::store::Store;
-use bwoc_deep_memory::{mine, prune, render, search, wake_up};
+use bwoc_deep_memory::{mine_attributed, prune, render, search_filtered, wake_up};
 use clap::{Parser, Subcommand};
 
 /// Default embedding endpoint (local Ollama / OpenAI-compatible).
@@ -58,6 +58,12 @@ enum Command {
         /// Max results.
         #[arg(long, default_value_t = 5)]
         limit: usize,
+        /// Only memories attributed to this participant (Phase 9, 3.27).
+        #[arg(long)]
+        by: Option<String>,
+        /// Only memories in this scope: `team` | `participant` | `personal`.
+        #[arg(long)]
+        scope: Option<String>,
     },
     /// Persist session learnings under a path into the store.
     Mine {
@@ -66,6 +72,12 @@ enum Command {
         /// Tool-defined mode tag stored with each memory.
         #[arg(long, default_value = "convos")]
         mode: String,
+        /// Who the memories belong to (Phase 9, 3.27). Empty = unattributed.
+        #[arg(long, default_value = "")]
+        speaker: String,
+        /// How far they may travel: `team` (default) | `participant` | `personal`.
+        #[arg(long, default_value = "team")]
+        scope: String,
     },
     /// Apply a retention policy: drop old or excess memories.
     ///
@@ -126,9 +138,15 @@ fn main() -> ExitCode {
             }
             Err(e) => fail("wake-up", e),
         },
-        Command::Search { query, limit } => {
+        Command::Search {
+            query,
+            limit,
+            by,
+            scope,
+        } => {
             let emb = make_embedder();
-            match search(&store, &emb, &query, limit) {
+            let filter = bwoc_deep_memory::store::Filter { by, scope };
+            match search_filtered(&store, &emb, &query, limit, Some(&filter)) {
                 Ok(mems) => {
                     print!("{}", render(&mems, true));
                     ExitCode::SUCCESS
@@ -136,9 +154,14 @@ fn main() -> ExitCode {
                 Err(e) => fail("search", e),
             }
         }
-        Command::Mine { path, mode } => {
+        Command::Mine {
+            path,
+            mode,
+            speaker,
+            scope,
+        } => {
             let emb = make_embedder();
-            match mine(&store, &emb, &path, &mode, now_unix()) {
+            match mine_attributed(&store, &emb, &path, &mode, now_unix(), &speaker, &scope) {
                 Ok(report) => {
                     println!(
                         "mined {} chunk(s) from {} file(s) → {}",
