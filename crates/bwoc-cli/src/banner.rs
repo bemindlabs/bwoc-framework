@@ -52,10 +52,6 @@ const COMMANDS: &[(&str, &str)] = &[
         "Emit a shell completion script (bash, zsh, fish, powershell, elvish)",
     ),
     (
-        "dashboard",
-        "Interactive TUI — agents list with navigation + refresh",
-    ),
-    (
         "stop",
         "Pause an agent — set status = stopped without removing files",
     ),

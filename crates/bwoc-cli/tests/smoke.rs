@@ -116,47 +116,45 @@ fn end_to_end_init_new_list() {
     );
 }
 
-/// A deprecated alias must be the canonical command plus one stderr line:
-/// identical stdout and exit code, and `BWOC_NO_DEPRECATION_WARNINGS=1` silences it.
+/// A removed alias is gone: 4.0.0 dropped the entry points deprecated in 3.2,
+/// so `bwoc notes list` must now be a usage error rather than a rewrite.
 #[test]
-fn deprecated_alias_warns_on_stderr_only() {
+fn removed_alias_is_a_usage_error() {
     let tmp = tempfile::tempdir().expect("create tempdir");
     let ws = tmp.path();
     let ok = Command::new(bin()).args(["init"]).arg(ws).output();
     assert!(ok.is_ok_and(|o| o.status.success()), "init failed");
 
-    let run = |args: &[&str], silence: bool| {
-        let mut cmd = Command::new(bin());
-        cmd.args(args)
+    let run = |args: &[&str]| {
+        Command::new(bin())
+            .args(args)
             .arg("--workspace")
             .arg(ws)
-            .env_remove("BWOC_NO_DEPRECATION_WARNINGS")
             .env("BWOC_NO_WHATSNEW", "1")
-            .env("BWOC_NO_UPDATE_CHECK", "1");
-        if silence {
-            cmd.env("BWOC_NO_DEPRECATION_WARNINGS", "1");
-        }
-        cmd.output().expect("spawn bwoc")
+            .env("BWOC_NO_UPDATE_CHECK", "1")
+            .output()
+            .expect("spawn bwoc")
     };
 
-    let canonical = run(&["doc", "list", "notes"], false);
-    let old = run(&["notes", "list"], false);
-    assert_eq!(old.status.code(), canonical.status.code());
-    assert_eq!(
-        old.stdout, canonical.stdout,
-        "stdout must be byte-identical"
-    );
-    let stderr = String::from_utf8_lossy(&old.stderr);
-    assert!(
-        stderr.contains("bwoc notes list: deprecated — use `bwoc doc list notes` (removal in 4.0)"),
-        "missing deprecation line on stderr: {stderr}"
-    );
-    assert!(!String::from_utf8_lossy(&old.stdout).contains("deprecated"));
-    assert!(!String::from_utf8_lossy(&canonical.stderr).contains("deprecated"));
-
-    let silenced = run(&["notes", "list"], true);
-    assert_eq!(silenced.stdout, canonical.stdout);
-    assert!(!String::from_utf8_lossy(&silenced.stderr).contains("deprecated"));
+    // The canonical form still works...
+    assert!(run(&["doc", "list", "notes"]).status.success());
+    // ...and each removed alias is refused by clap, not quietly rewritten.
+    for old in [
+        vec!["notes", "list"],
+        vec!["retro", "list"],
+        vec!["research", "list"],
+        vec!["tasks"],
+        vec!["dashboard"],
+        vec!["memory", "t2-search", "q", "agent-pi"],
+    ] {
+        let out = run(&old);
+        assert_eq!(
+            out.status.code(),
+            Some(2),
+            "{old:?} should be a usage error, got {:?}",
+            out.status.code()
+        );
+    }
 }
 
 #[test]
