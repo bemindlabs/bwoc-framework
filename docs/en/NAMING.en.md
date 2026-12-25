@@ -114,6 +114,12 @@ For exploratory investigations: a question, scope, sources, findings, and recomm
 
 `bwoc doc new research "<title>"` creates one in `research/` using the built-in template.
 
+### `YYYY-MM-DD_<title>.md` — Facts
+
+For the values an agent must know and a person can review — an SLA table, a scope boundary, who approves what — after a skill stops claiming work it cannot do (Phase 8). The body is a table; there is no prose to maintain.
+
+`bwoc doc new facts "<title>"` creates one in `facts/` using the built-in template.
+
 ### `YYYY-MM-DD_<title>.md` — Custom doc kinds (NEW)
 
 A workspace may declare extra document kinds in `.bwoc/doc-kinds.toml`:

@@ -198,12 +198,28 @@ fn builtin_research() -> DocKind {
     DocKind::from_static("research", "research/", true, research_template)
 }
 
+/// A page of values an agent must know and a person can review — a table, not
+/// an essay (Phase 8, 3.21). What stays text after a skill stops claiming work.
+fn facts_template() -> String {
+    "# <Title>\n\
+     \n\
+     | Fact | Value | Set by |\n\
+     |---|---|---|\n\
+     |  |  |  |\n"
+        .to_string()
+}
+
+fn builtin_facts() -> DocKind {
+    DocKind::from_static("facts", "facts/", true, facts_template)
+}
+
 /// All built-in kinds, in stable order.
-fn builtin_kinds() -> [DocKind; 3] {
+fn builtin_kinds() -> [DocKind; 4] {
     [
         builtin_notes(),
         builtin_retrospectives(),
         builtin_research(),
+        builtin_facts(),
     ]
 }
 
@@ -349,6 +365,16 @@ mod tests {
     }
 
     // ---- built-in resolution -----------------------------------------------
+
+    #[test]
+    fn facts_is_a_builtin_kind_with_a_table_template() {
+        let k = kind("facts").expect("facts is built-in");
+        assert_eq!(k.name, "facts");
+        assert_eq!(k.dir, "facts/");
+        assert!(k.committed);
+        let body = k.template_with_root(None);
+        assert!(body.contains("| Fact | Value | Set by |"), "{body}");
+    }
 
     #[test]
     fn known_kinds_resolve() {

@@ -1334,8 +1334,8 @@ enum MemoryAction {
 enum DocKindSubcommand {
     /// Create a new document of the given kind with the given title.
     New {
-        /// Document kind name (built-in: notes, retrospectives, research;
-        /// or any name declared in `.bwoc/doc-kinds.toml`).
+        /// Document kind name (built-in: notes, retrospectives, research,
+        /// facts; or any name declared in `.bwoc/doc-kinds.toml`).
         kind: String,
         /// Document title (used as the filename slug).
         title: String,
