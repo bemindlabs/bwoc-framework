@@ -309,6 +309,8 @@ Phase ที่ผลิต **3.0** — major release แรกที่เก�
 | ชนิดเอกสาร `facts` สำหรับสิ่งที่เป็นข้อความ — ตาราง SLA, ขอบเขตงาน, ใครอนุมัติ: เป็นข้อมูล ไม่ใช่ตรรกะ | 3.21 |
 | การโหลด skill ที่มี `[runtime]` ต้องมีการตัดสินใจของผู้ดูแลหนึ่งครั้ง และจำไว้ต่อ skill + content hash | 3.22 |
 | `bwoc eval` คงเป็น fixture runner แบบ offline; หลักฐานของ skill ที่ ship คือ run ที่บันทึกไว้ ไม่ใช่ที่เก็บคะแนนใหม่ | 3.22 |
+| worker ของ lead รันใน runtime เดียวกับ lead: ชุด `--skill` เดียวกัน (path แบบ absolute), model, budget และ vetted mode — ทั้ง chain ใช้ runtime เดียว ไม่ใช่สองมาตรฐาน | 3.23 |
+| worker เป็น lead เองได้: recursive harnessing คือเป้าหมาย ถูกจำกัดด้วย budget, concurrency และเวลาจริง ไม่ใช่ห้ามด้วยกฎความลึก | 3.24 |
 | 4.0.0: กฎข้างต้นกลายเป็น error, entry point ที่ deprecate ไว้ตั้งแต่ 3.2 ถูกลบ, `VISION.md` และ README ระบุขอบเขต — Non-Goals ยังเขียนว่า BWOC ไม่ใช่ runtime ทั้งที่ `bwoc-harness` เป็น runtime มาสาม release แล้ว | 4.0.0 |
 
 ### สิ่งที่ตั้งใจไม่เอาเข้า 4.0

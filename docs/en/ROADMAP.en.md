@@ -313,6 +313,8 @@ That thesis already has a product on this machine — Mind (`mind`, MindHub) —
 | A `facts` kind for what stays text — SLA tables, scopes, who approves: data, not logic | 3.21 |
 | Loading a skill with `[runtime]` needs one explicit operator decision, remembered per skill and content hash | 3.22 |
 | `bwoc eval` stays an offline fixture runner; the evidence for a shipped skill is a recorded run, not a new scoring store | 3.22 |
+| A lead's workers run in the lead's runtime: the same `--skill` set (absolute paths), model, budgets and vetted mode — one chain, one runtime, not two standards | 3.23 |
+| A worker may itself lead: recursive harnessing is the goal, bounded by budget, concurrency and wall-clock rather than forbidden by a depth rule | 3.24 |
 | 4.0.0: the rules above become errors, the entry points deprecated in 3.2 are removed, and `VISION.md` plus the README state the boundary — the Non-Goals still describe BWOC as not-a-runtime, three releases after `bwoc-harness` became one | 4.0.0 |
 
 ### Deliberately not in 4.0

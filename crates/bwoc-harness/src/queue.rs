@@ -389,6 +389,7 @@ async fn execute_item(item: &WorkItem, ctx: &RunnerCtx) -> Result<(), HarnessErr
         cost_limit: ctx.config.cost_limit,
         cost_per_1m: ctx.config.cost_per_1m,
         vetted_mode: ctx.config.vetted_mode.clone(),
+        skills: ctx.config.skills.clone(),
     };
     ctx.runner.run(&spec).await
 }

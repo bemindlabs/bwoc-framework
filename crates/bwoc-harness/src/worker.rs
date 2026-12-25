@@ -46,6 +46,10 @@ pub struct WorkerSpec {
     pub cost_per_1m: Option<f64>,
     /// Vetted-model handling forwarded as `--vetted-mode` (only if set).
     pub vetted_mode: Option<String>,
+    /// Runtime skills forwarded as one `--skill <dir>` per entry, so a worker
+    /// runs in the same environment as the lead that spawned it. Absolute
+    /// paths: the worker's cwd is its own worktree, not the lead's.
+    pub skills: Vec<PathBuf>,
 }
 
 /// Lead-level configuration shared across spawned workers.
@@ -62,6 +66,10 @@ pub struct WorkerConfig {
     pub cost_per_1m: Option<f64>,
     /// Vetted-model handling propagated to workers as `--vetted-mode`.
     pub vetted_mode: Option<String>,
+    /// Runtime skills propagated to every worker as `--skill <dir>`. A lead's
+    /// workers inherit its runtime — otherwise a skill-capable agent spawns
+    /// workers that cannot use any skill (Phase 8, recursive harnessing).
+    pub skills: Vec<PathBuf>,
 }
 
 impl Default for WorkerConfig {
@@ -74,6 +82,7 @@ impl Default for WorkerConfig {
             cost_limit: None,
             cost_per_1m: None,
             vetted_mode: None,
+            skills: Vec::new(),
         }
     }
 }
@@ -179,6 +188,10 @@ fn build_worker_argv(spec: &WorkerSpec) -> Vec<OsString> {
     if let Some(mode) = &spec.vetted_mode {
         argv.push("--vetted-mode".into());
         argv.push(mode.clone().into());
+    }
+    for dir in &spec.skills {
+        argv.push("--skill".into());
+        argv.push(dir.clone().into_os_string());
     }
     argv
 }
@@ -304,7 +317,37 @@ mod tests {
             cost_limit: None,
             cost_per_1m: None,
             vetted_mode: None,
+            skills: Vec::new(),
         }
+    }
+
+    #[test]
+    fn argv_carries_one_skill_flag_per_skill() {
+        let tmp = TempDir::new().unwrap();
+        let mut s = spec(tmp.path());
+        s.skills = vec![
+            PathBuf::from("/abs/skills/scorer"),
+            PathBuf::from("/abs/skills/other"),
+        ];
+        let argv = build_worker_argv(&s);
+        let skills: Vec<&str> = argv
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| a.to_str() == Some("--skill"))
+            .filter_map(|(i, _)| argv.get(i + 1))
+            .filter_map(|a| a.to_str())
+            .collect();
+        assert_eq!(skills, vec!["/abs/skills/scorer", "/abs/skills/other"]);
+    }
+
+    #[test]
+    fn argv_omits_skill_when_the_lead_has_none() {
+        let tmp = TempDir::new().unwrap();
+        let argv = build_worker_argv(&spec(tmp.path()));
+        assert!(
+            !argv.iter().any(|a| a.to_str() == Some("--skill")),
+            "a lead without skills must not pass --skill: {argv:?}"
+        );
     }
 
     #[tokio::test]

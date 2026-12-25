@@ -1008,6 +1008,13 @@ async fn run_lead_mode(args: &Args, workdir: &std::path::Path) -> HarnessResult<
             cost_limit: args.cost_limit,
             cost_per_1m: args.cost_per_1m,
             vetted_mode: Some(args.vetted_mode.clone()),
+            // A worker runs in its own worktree, so a relative `--skill` from
+            // the lead's cwd would point nowhere: canonicalize once here.
+            skills: args
+                .skill
+                .iter()
+                .map(|d| d.canonicalize().unwrap_or_else(|_| d.clone()))
+                .collect(),
         },
         capacity: args.concurrency,
         max_tasks: args.max_tasks,
