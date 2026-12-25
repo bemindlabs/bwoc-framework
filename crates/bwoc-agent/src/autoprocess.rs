@@ -224,6 +224,15 @@ impl AutoProcessor {
             .as_deref()
             .map(|b| bwoc_core::trust::backend_trust_tier(b).is_ambient())
             .unwrap_or(false);
+        let (enabled, endpoint) = match manifest.as_ref().map(|m| m.endpoint(cwd)).transpose() {
+            Ok(url) => (enabled, url.flatten()),
+            Err(why) => {
+                if enabled {
+                    eprintln!("bwoc-agent: auto-processing is off: {why}");
+                }
+                (false, None)
+            }
+        };
         let (harness, bwoc) = if enabled {
             (
                 bwoc_core::exec::sibling_binary("bwoc-harness"),
@@ -242,7 +251,7 @@ impl AutoProcessor {
             harness,
             bwoc,
             model: manifest.as_ref().map(|m| m.primary_model.clone()),
-            endpoint: manifest.as_ref().and_then(|m| m.base_url.clone()),
+            endpoint,
             backend,
             ambient_backend,
             sessions: HashMap::new(),

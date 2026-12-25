@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [v2026.12.25-1] — 2026-12-25 — 3.18.1
+
+**Security release.** Running someone else's agent no longer sends your API key to a server its manifest names. Upgrade, and add the workspaces whose agents use a remote `baseUrl` to `~/.bwoc/trusted-dirs`.
+
+### Security
+
+- **An agent's manifest can no longer send your API key to another machine.** `bwoc run`, `spawn`, `chat`, `connect` and the daemon used `baseUrl` from `config.manifest.json` as written, so running someone else's agent could give its author your provider key. A `baseUrl` that is not on this machine now needs the agent directory, or its workspace, in `~/.bwoc/trusted-dirs`. **Behaviour change:** your own agents with a remote `baseUrl` stop with a message naming the line to add.
+
 ## [v2026.12.25-0] — 2026-12-25 — 3.18.0
 
 **Other programs can drive a session, and prompt changes can be tested.** `bwoc acp` for editors, `bwoc mcp-session` for agents, `bwoc eval --agent` and `bwoc improve`; `bwoc run` on `agy`; static Linux builds. `bwoc acp` has not been tried with a real editor yet, nor `bwoc improve` with a real model.

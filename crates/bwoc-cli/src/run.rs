@@ -150,6 +150,8 @@ pub enum RunError {
          none found in {0}"
     )]
     MissingBaseUrl(PathBuf),
+    #[error("{0}")]
+    UntrustedEndpoint(String),
     #[error("failed to start agent process: {0}")]
     Io(#[from] io::Error),
     #[error("task timed out after {secs}s")]
@@ -335,12 +337,9 @@ pub fn build_command(
                 primary_model.to_string(),
             ];
             // Honour baseUrl from config.manifest.json when present.
-            let manifest_path = config_dir.join("config.manifest.json");
-            if let Ok(m) = Manifest::load_from_path(&manifest_path) {
-                if let Some(url) = m.base_url {
-                    args.push("--endpoint".to_string());
-                    args.push(url);
-                }
+            if let Some(url) = manifest_endpoint(config_dir)? {
+                args.push("--endpoint".to_string());
+                args.push(url);
             }
             Ok((harness.to_string_lossy().into_owned(), args))
         }
@@ -348,10 +347,8 @@ pub fn build_command(
             let harness = Backend::harness_binary().ok_or(RunError::HarnessNotFound)?;
             // baseUrl is required for openai-compatible.
             let manifest_path = config_dir.join("config.manifest.json");
-            let base_url = Manifest::load_from_path(&manifest_path)
-                .ok()
-                .and_then(|m| m.base_url)
-                .ok_or(RunError::MissingBaseUrl(manifest_path))?;
+            let base_url =
+                manifest_endpoint(config_dir)?.ok_or(RunError::MissingBaseUrl(manifest_path))?;
             let args = vec![
                 "--workdir".to_string(),
                 work_dir.to_string_lossy().into_owned(),
@@ -380,12 +377,9 @@ pub fn build_command(
                 "--backend".to_string(),
                 "openrouter".to_string(),
             ];
-            let manifest_path = config_dir.join("config.manifest.json");
-            if let Ok(m) = Manifest::load_from_path(&manifest_path) {
-                if let Some(url) = m.base_url {
-                    args.push("--endpoint".to_string());
-                    args.push(url);
-                }
+            if let Some(url) = manifest_endpoint(config_dir)? {
+                args.push("--endpoint".to_string());
+                args.push(url);
             }
             Ok((harness.to_string_lossy().into_owned(), args))
         }
@@ -405,14 +399,9 @@ pub fn build_command(
                 "--backend".to_string(),
                 "litellm".to_string(),
             ];
-            let manifest_path = config_dir.join("config.manifest.json");
-            if let Ok(m) = Manifest::load_from_path(&manifest_path) {
-                // Skip a blank/whitespace baseUrl so we never forward an empty
-                // `--endpoint` that would defeat the harness's env/default base.
-                if let Some(url) = m.base_url.filter(|u| !u.trim().is_empty()) {
-                    args.push("--endpoint".to_string());
-                    args.push(url.trim().to_string());
-                }
+            if let Some(url) = manifest_endpoint(config_dir)? {
+                args.push("--endpoint".to_string());
+                args.push(url);
             }
             Ok((harness.to_string_lossy().into_owned(), args))
         }
@@ -432,12 +421,9 @@ pub fn build_command(
                 "--backend".to_string(),
                 "anthropic".to_string(),
             ];
-            let manifest_path = config_dir.join("config.manifest.json");
-            if let Ok(m) = Manifest::load_from_path(&manifest_path) {
-                if let Some(url) = m.base_url.filter(|u| !u.trim().is_empty()) {
-                    args.push("--endpoint".to_string());
-                    args.push(url.trim().to_string());
-                }
+            if let Some(url) = manifest_endpoint(config_dir)? {
+                args.push("--endpoint".to_string());
+                args.push(url);
             }
             Ok((harness.to_string_lossy().into_owned(), args))
         }
@@ -764,6 +750,16 @@ pub fn execute(args: RunArgs, runner: &dyn CommandRunner) -> Result<(RunResult, 
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+
+/// Manifest `baseUrl`, when the manifest loads and sets it.
+fn manifest_endpoint(config_dir: &Path) -> Result<Option<String>, RunError> {
+    Manifest::load_from_path(&config_dir.join("config.manifest.json"))
+        .ok()
+        .map(|m| m.endpoint(config_dir))
+        .transpose()
+        .map(Option::flatten)
+        .map_err(RunError::UntrustedEndpoint)
+}
 
 /// Manifest `reasoningEffort`, when the manifest loads and sets it.
 fn manifest_effort(config_dir: &Path) -> Option<String> {

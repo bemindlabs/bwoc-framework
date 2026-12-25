@@ -149,10 +149,19 @@ pub fn run(args: ChatArgs) -> i32 {
                 .as_ref()
                 .map(|m| m.primary_model.clone())
                 .unwrap_or_default();
-            let endpoint = manifest
+            let endpoint = match manifest
                 .as_ref()
-                .and_then(|m| m.base_url.clone())
-                .unwrap_or_else(|| "http://localhost:11434/v1".to_string());
+                .map(|m| m.endpoint(&agent_path))
+                .transpose()
+            {
+                Ok(url) => url
+                    .flatten()
+                    .unwrap_or_else(|| "http://localhost:11434/v1".to_string()),
+                Err(e) => {
+                    eprintln!("bwoc chat: {e}");
+                    return crate::exit::USAGE;
+                }
+            };
             return bwoc_tui::run_fleet(bwoc_tui::FleetArgs {
                 workdir: workspace.clone(),
                 backend: backend.display_name().to_string(),

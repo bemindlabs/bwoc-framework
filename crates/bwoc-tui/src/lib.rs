@@ -222,16 +222,18 @@ pub fn run(args: TuiArgs) -> i32 {
         None => {
             let manifest =
                 Manifest::load_from_path(&args.agent_path.join("config.manifest.json")).ok();
-            let endpoint = match agent_endpoint(
-                &backend_name,
-                manifest.as_ref().and_then(|m| m.base_url.clone()),
-            ) {
-                Ok(e) => e,
-                Err(msg) => {
-                    eprintln!("{label}: {msg}");
-                    return 2;
-                }
-            };
+            let base_url = manifest
+                .as_ref()
+                .map(|m| m.endpoint(&args.agent_path))
+                .transpose();
+            let endpoint =
+                match base_url.and_then(|url| agent_endpoint(&backend_name, url.flatten())) {
+                    Ok(e) => e,
+                    Err(msg) => {
+                        eprintln!("{label}: {msg}");
+                        return 2;
+                    }
+                };
             (manifest.as_ref().map(|m| m.primary_model.clone()), endpoint)
         }
     };
@@ -2045,7 +2047,14 @@ impl Panes {
             model: model.clone().unwrap_or_default(),
             endpoint: endpoint.clone(),
         };
-        let mut cfg = base.for_agent(agent);
+        let mut cfg = match base.for_agent(agent) {
+            Ok(cfg) => cfg,
+            Err(e) => {
+                main.conversation
+                    .push(format!("✗ could not start {}: {e}", agent.id));
+                return;
+            }
+        };
         if via_cli {
             cfg.backend = "cli".to_string();
         }
@@ -3036,8 +3045,11 @@ impl Fleet {
             }
             return;
         }
-        let cfg = self.cfg.for_agent(&info);
-        match Session::spawn(agent, &cfg) {
+        let session = self
+            .cfg
+            .for_agent(&info)
+            .and_then(|cfg| Session::spawn(agent, &cfg).map_err(|e| e.to_string()));
+        match session {
             Ok(s) => {
                 self.sessions.insert(agent.to_string(), s);
             }

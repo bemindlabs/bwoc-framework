@@ -97,7 +97,12 @@ impl HarnessSessionFactory {
         })?;
         let manifest = Manifest::load_from_path(&agent_dir.join("config.manifest.json")).ok();
         let model = manifest.as_ref().map(|m| m.primary_model.clone());
-        let endpoint = manifest.as_ref().and_then(|m| m.base_url.clone());
+        let endpoint = manifest
+            .as_ref()
+            .map(|m| m.endpoint(&agent_dir))
+            .transpose()
+            .map_err(ConnectError::Session)?
+            .flatten();
         let backend = manifest.as_ref().and_then(|m| m.backend.clone());
         let cli_cmd = manifest.as_ref().and_then(|m| m.cli_cmd.clone());
         Ok(Self {

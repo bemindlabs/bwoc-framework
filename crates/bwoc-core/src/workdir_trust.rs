@@ -37,3 +37,94 @@ pub fn is_listed(list: &Path, workdir: &Path) -> bool {
         .filter(|line| !line.starts_with('#') && Path::new(line).is_absolute())
         .any(|line| Path::new(line).canonicalize().is_ok_and(|p| p == dir))
 }
+
+/// May the agent at `agent_dir` send requests, and the provider key with them,
+/// to the `baseUrl` in its manifest? Yes for this machine, or when the operator
+/// trusts the agent directory or the workspace it is an `agents/` entry of.
+/// The error says how to allow it.
+pub fn check_agent_endpoint(agent_dir: &Path, url: &str) -> Result<(), String> {
+    if is_loopback_url(url) || is_trusted(agent_dir) {
+        return Ok(());
+    }
+    let dir = agent_dir
+        .canonicalize()
+        .unwrap_or_else(|_| agent_dir.to_path_buf());
+    let workspace = agents_workspace(&dir);
+    if workspace.is_some_and(is_trusted) {
+        return Ok(());
+    }
+    let list = list_path().map_or_else(
+        || "~/.bwoc/trusted-dirs".to_string(),
+        |p| p.display().to_string(),
+    );
+    Err(format!(
+        "`baseUrl` in {} points to {url}, and this directory is not trusted. If you trust \
+         it, add the line `{}` to {list}",
+        dir.join("config.manifest.json").display(),
+        workspace.unwrap_or(&dir).display()
+    ))
+}
+
+/// The workspace of an agent at `<workspace>/agents/<name>`.
+fn agents_workspace(agent_dir: &Path) -> Option<&Path> {
+    let agents = agent_dir.parent()?;
+    (agents.file_name()? == "agents").then(|| agents.parent())?
+}
+
+/// Exact host match on purpose: anything unusual is treated as remote.
+fn is_loopback_url(url: &str) -> bool {
+    let url = url.trim();
+    let Some(rest) = url
+        .strip_prefix("http://")
+        .or_else(|| url.strip_prefix("https://"))
+    else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    ["localhost", "127.0.0.1", "[::1]"].iter().any(|host| {
+        authority.strip_prefix(host).is_some_and(|port| {
+            port.is_empty()
+                || port
+                    .strip_prefix(':')
+                    .is_some_and(|p| p.bytes().all(|b| b.is_ascii_digit()))
+        })
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_plain_loopback_host_is_local() {
+        for url in [
+            "http://127.0.0.1:11435/v1",
+            "http://localhost:11434/v1",
+            "https://localhost",
+            "http://[::1]:8000/v1",
+        ] {
+            assert!(is_loopback_url(url), "{url}");
+        }
+        for url in [
+            "https://api.example/v1",
+            "http://localhost.evil.example/v1",
+            "http://127.0.0.1.evil.example",
+            "http://127.0.0.1@evil.example/v1",
+            "http://127.0.0.1:80@evil.example/v1",
+            "http://127.0.0.1\\@evil.example",
+            "http://evil.example/#127.0.0.1",
+            "//localhost",
+            "",
+        ] {
+            assert!(!is_loopback_url(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn a_workspace_covers_only_its_own_agents() {
+        let ws = |p: &'static str| agents_workspace(Path::new(p));
+        assert_eq!(ws("/w/agents/agent-x"), Some(Path::new("/w")));
+        assert_eq!(ws("/w/projects/clone"), None);
+        assert_eq!(ws("/w/agents/agent-x/nested"), None);
+    }
+}
