@@ -113,6 +113,8 @@ What the loader guarantees:
 
 What it does **not** guarantee: that the script is correct. Whether the skill works is `bwoc skill verify`'s question, and whether it is safe to load is the operator's — one `--skill` naming a directory.
 
+`bwoc skill run <name|dir>` makes one call without a model: it loads the skill the same way a turn does and runs the script in the same isolated child, so what it prints is what the skill will do — a script that needs the network or the worktree fails here exactly as it would there. Arguments are the JSON document on stdin, or `--args`.
+
 A skill that names operations in `[contract].exposes` but has no `[runtime]` is a **document**, not a tool. `bwoc check` warns about that split today and will call it a violation in 4.0.0 — see ROADMAP Phase 8.
 
 ---
@@ -263,6 +265,9 @@ bwoc skill show <name> --json
 
 bwoc skill verify <name>            # run the gates command from [gates]
 bwoc skill verify --all             # verify every installed skill
+
+bwoc skill run <name|dir>           # one call of a runtime skill, no model turn
+bwoc skill run <dir> --args '<json>' # arguments as a flag instead of stdin
 ```
 
 Lifecycle surfaces (write — see referenced sections for details):
