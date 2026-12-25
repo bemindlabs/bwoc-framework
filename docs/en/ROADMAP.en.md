@@ -12,7 +12,7 @@ Phase-by-phase plan for BWOC. **Phases** describe implementation milestones; eac
 
 ## Current Status
 
-**Latest phase:** Phase 8 — *āyatana* (the environment as the agent's ground) — **defined, not started**; it targets **4.0.0** and breaks the document-only agent. Before it, Phase 7 — *anicca* (versioned change & the compatibility contract) — **DoD met; 3.0 shipped** as `v2026.9.13-0`, followed by 3.1 onward inside its contract (see *Shipped beyond Phase 7*). Phase 7 delivered: every framework-owned artifact declares its schema, `bwoc migrate` moves an installation forward without losing comments or unmodeled keys, specification 3.0 is validated rather than merely written, and `[plugin].compat` is enforced with bounded ranges. The contract itself is in [`COMPATIBILITY.en.md`](COMPATIBILITY.en.md). Prior **Phase 6 — *paññā*** (harness eval & cross-platform hardening) **DoD met** (t29–t31 shipped; t32 deep-memory sqlite-vec parked as premature, resume order recorded in `reports/retro/t32-deep-memory-design.md`). **Phase 5 — *saṃvara*** (trust-boundary & sandbox hardening) fully signed off; Phase 3 *vaya* + Phase 4 fleet-governance DoDs met; Phase 1 v2.0 and Phase 2 met. **BWOC 2.0** released as `v2026.5.23-2`.
+**Current phase:** Phase 8 — *āyatana* (the environment as the agent's ground) — **in progress** (3.19 shipped; 3.20 and 3.23 in review); it targets **4.0.0** and breaks the document-only agent. **Phase 9 — *parisā*** (humans, memory, decisions) is defined below and not started. Before it, Phase 7 — *anicca* (versioned change & the compatibility contract) — **DoD met; 3.0 shipped** as `v2026.9.13-0`, followed by 3.1 onward inside its contract (see *Shipped beyond Phase 7*). Phase 7 delivered: every framework-owned artifact declares its schema, `bwoc migrate` moves an installation forward without losing comments or unmodeled keys, specification 3.0 is validated rather than merely written, and `[plugin].compat` is enforced with bounded ranges. The contract itself is in [`COMPATIBILITY.en.md`](COMPATIBILITY.en.md). Prior **Phase 6 — *paññā*** (harness eval & cross-platform hardening) **DoD met** (t29–t31 shipped; t32 deep-memory sqlite-vec parked as premature, resume order recorded in `reports/retro/t32-deep-memory-design.md`). **Phase 5 — *saṃvara*** (trust-boundary & sandbox hardening) fully signed off; Phase 3 *vaya* + Phase 4 fleet-governance DoDs met; Phase 1 v2.0 and Phase 2 met. **BWOC 2.0** released as `v2026.5.23-2`.
 **Software-Version:** see [`VERSION.md`](../../VERSION.md).
 **Document-Version:** see [`VERSION.md`](../../VERSION.md).
 
@@ -325,6 +325,28 @@ That thesis already has a product on this machine — Mind (`mind`, MindHub) —
 - **Renaming BWOC** — *environmental intelligence infrastructure* names the category the two projects share, not a new name for this one.
 
 ---
+
+---
+
+## Phase 9 — *parisā* (the assembly: humans, memory, decisions)
+
+**Definition of done:** several humans and several agents take part in one conversation, each message says who spoke and what kind of participant they are, what is remembered keeps that attribution and can be recalled by it, and every decision records who proposed it, who agreed, and which messages it rests on — with a visibility rule that no participant can read another's private memory without consent.
+
+Phase 8 gave the agent a runtime; this phase gives the runtime *others*. What exists today is half of it: `TeamChatMessage` already carries `from` (a free string, the human lead allowed a reserved id), the team chat is an append-only `chat.jsonl`, the council plugin writes `decisions.toml`, and deep memory stores what a session distilled. What is missing is that a human is not a kind of participant, memory has no speaker, and a decision has no link back to the words it was made from.
+
+| Item | Target |
+|---|---|
+| A participant is a principal: `from` plus an optional `kind` (`agent` default, `human`), so a log written before this phase still parses and a reader can tell who is who | 3.25 |
+| A human posts as themselves — a named principal through the CLI or a connector, not an agent's id — and an agent can address that principal | 3.26 |
+| Memory keeps its speaker: a write records the participant and scope it came from; recall can filter by participant, and a `personal` scope is served only with that participant's per-instance approval | 3.27 |
+| A decision is a record: it names the message ids it rests on, each proposer and voter with their kind, the quorum it required, and its outcome | 3.28 |
+| One visibility rule per team, stated in its own file: a participant sees their own messages and the shared ones; another participant's private scope is never in a context without consent | 3.29 |
+
+### Deliberately not in Phase 9
+
+- **A chat product** — no UI, no identity provider, no encryption layer. The assembly is a file format and a policy; how people reach it stays a connector's business.
+- **A second memory store** — attribution is added to what deep memory already keeps, not a new database beside it.
+- **Automatic consensus** — a decision is recorded, not inferred; the council's voting model already owns how one resolves.
 
 ## Cross-cutting (every phase)
 
