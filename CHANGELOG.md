@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- `bwoc doctor` reports each active agent's runtime resolution: a harness-driven backend passes when `bwoc-harness` is present, and a vendor-CLI backend warns that the agent runs its own tools, so it has no BWOC runtime, sandbox or skills. A warning today, a violation in 4.0.0 (ROADMAP Phase 8).
+
 ## [v2026.12.25-1] — 2026-12-25 — 3.18.1
 
 **Security release.** Running someone else's agent no longer sends your API key to a server its manifest names. Upgrade, and add the workspaces whose agents use a remote `baseUrl` to `~/.bwoc/trusted-dirs`.
