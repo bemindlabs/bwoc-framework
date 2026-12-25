@@ -155,7 +155,10 @@ use crate::sandbox::OsSandbox;
 #[cfg(unix)]
 use crate::sandbox::{make_os_sandbox, scrub_env};
 #[cfg(unix)]
-use crate::skill::{FileAccess, SkillExec};
+use crate::skill::FileAccess;
+// The wire frames carry a skill on every platform; only running one needs the
+// isolated child, which is unix-only.
+use crate::skill::SkillExec;
 use crate::tools::registry::{default_registry, dispatch_rich};
 use crate::tools::{ToolContext, ToolRegistry};
 use bwoc_core::trust::TrustLevel;
