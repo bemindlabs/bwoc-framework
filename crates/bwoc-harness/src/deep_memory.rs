@@ -160,6 +160,31 @@ impl DeepMemoryCmd {
     /// `mine <artifact> --mode <mode>`: persist this session's history at
     /// session end. Best-effort — a warning, never an error, so memory
     /// failures can't fail an otherwise-successful run.
+    /// [`Self::mine`] with attribution (Phase 9, 3.27): the agent that ran the
+    /// session is the speaker, and its memories travel as far as the team rule
+    /// allows. A backend that does not know `--speaker` ignores the flags.
+    pub async fn mine_as(&self, artifact: &Path, mode: &str, speaker: &str) {
+        if !artifact.exists() {
+            return;
+        }
+        let artifact_str = artifact.to_string_lossy().into_owned();
+        let _ = self
+            .invoke(
+                &[
+                    "mine",
+                    &artifact_str,
+                    "--mode",
+                    mode,
+                    "--speaker",
+                    speaker,
+                    "--scope",
+                    "team",
+                ],
+                MINE_TIMEOUT,
+            )
+            .await;
+    }
+
     pub async fn mine(&self, artifact: &Path, mode: &str) {
         if !artifact.exists() {
             return;

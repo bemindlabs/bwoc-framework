@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Memory keeps its speaker (Phase 9, 3.27): `bwoc memory mine` passes `--speaker`/`--scope` (`team` | `participant` | `personal`) to the configured `deepMemoryCmd`, the bundled `bwoc-deep-memory` stores both columns (migrating an older store in place) and filters on them with `bwoc memory search --by … --scope …`, and a harness run mines as its agent with `team` scope. A backend that does not understand the flags ignores them.
 ### Fixed
 
 - `bwoc doctor` no longer says a vendor-CLI agent will "be a violation in 4.0.0": 4.0.0 shipped and the runtime rule applies to skills, so the agent-backend warning says what it is — an agent with no BWOC runtime.

@@ -21,7 +21,7 @@ pub mod redact;
 pub mod store;
 
 use embed::{EmbedError, Embedder};
-use store::{Memory, Store, StoreError};
+use store::{Filter, Memory, Store, StoreError};
 
 /// Errors surfaced by the verb layer.
 #[derive(Debug, thiserror::Error)]
@@ -63,6 +63,21 @@ pub fn mine(
     mode: &str,
     ts: i64,
 ) -> Result<MineReport, VerbError> {
+    mine_attributed(store, embedder, path, mode, ts, "", "team")
+}
+
+/// [`mine`] with attribution (Phase 9, 3.27): who the memories belong to and
+/// how far they may travel. Kept separate so the 5-argument form — and every
+/// existing caller — is unchanged.
+pub fn mine_attributed(
+    store: &Store,
+    embedder: &dyn Embedder,
+    path: &std::path::Path,
+    mode: &str,
+    ts: i64,
+    speaker: &str,
+    scope: &str,
+) -> Result<MineReport, VerbError> {
     let mut chunks = mine::collect(path)?;
     if chunks.is_empty() {
         return Ok(MineReport {
@@ -100,7 +115,16 @@ pub fn mine(
     let mut stored = 0;
     let mut skipped = 0;
     for (chunk, vec) in chunks.iter().zip(vectors.iter()) {
-        if store.insert(&chunk.source, &chunk.text, mode, ts, vec, model)? {
+        if store.insert_attributed(
+            &chunk.source,
+            &chunk.text,
+            mode,
+            ts,
+            vec,
+            model,
+            speaker,
+            scope,
+        )? {
             sources.insert(chunk.source.clone());
             stored += 1;
         } else {
@@ -122,8 +146,19 @@ pub fn search(
     query: &str,
     limit: usize,
 ) -> Result<Vec<Memory>, VerbError> {
+    search_filtered(store, embedder, query, limit, None)
+}
+
+/// [`search`] with a participant/scope filter (Phase 9, 3.27).
+pub fn search_filtered(
+    store: &Store,
+    embedder: &dyn Embedder,
+    query: &str,
+    limit: usize,
+    filter: Option<&Filter>,
+) -> Result<Vec<Memory>, VerbError> {
     let q = embedder.embed_one(query)?;
-    Ok(store.search(&q, limit, embedder.model_id())?)
+    Ok(store.search_filtered(&q, limit, embedder.model_id(), filter)?)
 }
 
 /// `wake-up`: the `limit` most recent memories, for session-start injection.
@@ -298,6 +333,8 @@ mod tests {
             mode: "m".into(),
             ts: 1,
             score: 0.42,
+            speaker: String::new(),
+            scope: "team".into(),
         };
         let out = render(std::slice::from_ref(&m), true);
         assert!(out.contains("# s.md (score 0.420)"));
