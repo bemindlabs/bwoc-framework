@@ -112,7 +112,10 @@ impl SessionConfig {
     /// `endpoint` read from its `<workdir>/<path>/config.manifest.json`. Any
     /// field the manifest omits (or a missing/unreadable manifest) falls back to
     /// this config's default value — never a broken empty string.
-    pub fn for_agent(&self, agent: &AgentInfo) -> SessionConfig {
+    ///
+    /// `Err` when its `baseUrl` is not trusted: the seed's endpoint belongs to
+    /// another agent, so falling back to it would be wrong too.
+    pub fn for_agent(&self, agent: &AgentInfo) -> Result<SessionConfig, String> {
         // `agent.path` is untrusted `bwoc list --json` output. `Path::join`
         // treats an absolute path as a new base (dropping `workdir`) and honours
         // `..`, so a rooted or traversing path could read a manifest *outside*
@@ -128,8 +131,12 @@ impl SessionConfig {
             None
         };
         let model = manifest.as_ref().map(|m| m.primary_model.clone());
-        let endpoint = manifest.as_ref().and_then(|m| m.base_url.clone());
-        self.with_overrides(&agent.backend, model, endpoint)
+        let endpoint = manifest
+            .as_ref()
+            .map(|m| m.endpoint(&Path::new(&self.workdir).join(&agent.path)))
+            .transpose()?
+            .flatten();
+        Ok(self.with_overrides(&agent.backend, model, endpoint))
     }
 
     /// Pure merge (no I/O): the agent's `backend` plus optional manifest `model`
@@ -376,7 +383,7 @@ mod tests {
             running: false,
             inbox_count: 0,
         };
-        let cfg = defaults().for_agent(&agent);
+        let cfg = defaults().for_agent(&agent).unwrap();
         assert_eq!(cfg.backend, "openrouter");
         assert_eq!(cfg.model, "seed-model");
         assert_eq!(cfg.endpoint, "http://seed/v1");

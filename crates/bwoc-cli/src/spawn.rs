@@ -423,6 +423,8 @@ pub enum SpawnError {
          (e.g. \"https://api.openai.com/v1\"); none found in {0}"
     )]
     MissingBaseUrl(PathBuf),
+    #[error("{0}")]
+    UntrustedEndpoint(String),
     /// `config.manifest.json` exists but could not be read or parsed — kept
     /// apart from [`SpawnError::MissingBaseUrl`] so a broken manifest is not
     /// misreported as a missing field (or silently ignored).
@@ -452,6 +454,7 @@ pub fn run(args: SpawnArgs) -> i32 {
             | SpawnError::HarnessNotFound
             | SpawnError::NotInteractive
             | SpawnError::MissingBaseUrl(_)
+            | SpawnError::UntrustedEndpoint(_)
             | SpawnError::InvalidManifest { .. }),
         ) => {
             eprintln!("bwoc spawn: {e}");
@@ -493,7 +496,12 @@ fn harness_base_url(
             });
         }
     }
-    let base_url = manifest.and_then(|m| m.base_url.clone());
+    let agent_dir = manifest_path.parent().unwrap_or(Path::new("."));
+    let base_url = manifest
+        .map(|m| m.endpoint(agent_dir))
+        .transpose()
+        .map_err(SpawnError::UntrustedEndpoint)?
+        .flatten();
     if requires_base_url && base_url.is_none() {
         return Err(SpawnError::MissingBaseUrl(manifest_path.to_path_buf()));
     }
@@ -1047,13 +1055,13 @@ mod tests {
             "testCmd": "true", "buildCmd": "true",
             "version": "2.0",
             "backend": "openai-compatible",
-            "baseUrl": "https://api.openai.com/v1"
+            "baseUrl": "http://localhost:8000/v1"
         }"#,
         )
         .unwrap();
         let path = Path::new("config.manifest.json");
         let url = harness_base_url(Some(&manifest), None, path, true).unwrap();
-        assert_eq!(url.as_deref(), Some("https://api.openai.com/v1"));
+        assert_eq!(url.as_deref(), Some("http://localhost:8000/v1"));
         // Not required (ollama etc.) and absent → None, not an error.
         assert_eq!(harness_base_url(None, None, path, false).unwrap(), None);
     }

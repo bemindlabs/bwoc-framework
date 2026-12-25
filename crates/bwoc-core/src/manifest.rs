@@ -317,6 +317,18 @@ pub enum ManifestError {
 }
 
 impl Manifest {
+    /// The `baseUrl` to send requests to for the agent at `agent_dir`, blank
+    /// counting as absent. Use this rather than the field: an agent someone
+    /// else wrote must not choose where the operator's key goes.
+    pub fn endpoint(&self, agent_dir: &Path) -> Result<Option<String>, String> {
+        let url = self.base_url.as_deref().map(str::trim);
+        let Some(url) = url.filter(|u| !u.is_empty()) else {
+            return Ok(None);
+        };
+        crate::workdir_trust::check_agent_endpoint(agent_dir, url)?;
+        Ok(Some(url.to_string()))
+    }
+
     /// Parse a manifest from a JSON file on disk.
     pub fn load_from_path(path: &Path) -> Result<Self, ManifestError> {
         let content = fs::read_to_string(path)?;

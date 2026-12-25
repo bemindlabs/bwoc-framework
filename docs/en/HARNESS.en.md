@@ -252,6 +252,7 @@ A working directory can be a repository someone else wrote, so its files cannot 
 
 - `deepMemoryCmd` is not run.
 - `endpoint` in a project `.bwoc/config.toml` is ignored, so the repository cannot choose where your API key goes.
+- An agent whose manifest `baseUrl` points to another machine is refused, because your API key would go there. `localhost`, `127.0.0.1` and `[::1]` always work. For an agent in `<workspace>/agents/`, listing the workspace is enough.
 - `.bwoc/harness-policy.toml` can only tighten the policy the session would have without it; `allow` entries and patterns do not widen it.
 
 The harness prints the line to add. `deepMemoryCmd` also runs with a scrubbed environment: of the `BWOC_*` variables it receives `BWOC_HOME`, `BWOC_DEEP_MEMORY_DB` and `BWOC_EMBED_URL` / `_MODEL` / `_API_KEY`.

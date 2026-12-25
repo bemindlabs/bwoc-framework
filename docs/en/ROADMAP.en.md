@@ -284,6 +284,7 @@ Released after 3.0 and inside its compatibility contract — no breaking change,
 | 3.17.2 | `v2026.12.20-0` | Six review fixes: inbox markers, ids that could leave `.bwoc/`, option-like tasks |
 | 3.17.3 | `v2026.12.24-0` | Security: a repository needs your trust before it runs a program, replaces the policy or picks the endpoint |
 | 3.18.0 | `v2026.12.25-0` | `bwoc acp` and `bwoc mcp-session`; `bwoc eval --agent` and `bwoc improve`; `agy` for `bwoc run`; static musl builds |
+| 3.18.1 | `v2026.12.25-1` | Security: an agent whose manifest `baseUrl` points to another machine needs your trust |
 
 **No next phase is defined yet.** The items under *Deliberately not in 3.0* above are the known candidates; choosing among them is a maintainer decision this document does not pre-empt.
 
