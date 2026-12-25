@@ -17,7 +17,7 @@ Phase 8 item 3.24. Recursion up to now stopped at one hop: a lead spawned worker
 
 ## Status / deferred
 
-- No end-to-end test spawns real children: `hand_back` cuts a git worktree, which the unit suite does not do. Covered by `parse_subtasks`/`is_task_id`/argv tests plus a manual run.
+- Covered end to end (fe54373): two integration tests on a real repository make a runner hand a task back, then assert a child worktree exists and ran at depth 1 — and that at `max_depth = 0` the same file is not drained.
 - Children's outcomes have no parent to report to (`result_tx` is dropped by design); a failed child appears on stderr only.
 - The `subagent` tool keeps its depth-1 registry; unifying it with this mechanism is a separate decision, since it runs inside a turn while this runs between turns.
 
