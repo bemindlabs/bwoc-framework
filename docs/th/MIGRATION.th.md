@@ -108,6 +108,15 @@ bwoc migrate /path/to/workspace     # root ของ workspace
 `bwoc migrate` ตรวจเองว่าเป็นอะไร: workspace root มี `.bwoc/workspace.toml`
 ส่วน agent มี `config.manifest.json`
 
+### เตรียมตัวสำหรับ 4.0.0 — `--to 4`
+
+```bash
+bwoc migrate <workspace> --to 4 --dry-run   # อะไรจะได้ runtime
+bwoc migrate <workspace> --to 4 --yes       # เขียน stub
+```
+
+`schema_version` และ marker ของ specification แยกจาก migration ของ **กฎ** และ 4.0.0 มีหนึ่งกฎ: skill ที่ประกาศ operation ใน `[contract].exposes` ต้องเป็นโปรแกรม ไม่ใช่เอกสาร `--to 4` จะไล่ `modules/skills/*` แล้วสำหรับ skill ที่อ้าง operation แต่ไม่มี `[runtime]` จะเขียน `run.py` (stub ที่ล้มและบอกว่ายังไม่ได้ทำ), `input.schema.json` และบล็อก `[runtime]` โดยคง `exposes` ไว้ ไม่ลบ skill และสำรอง manifest ไว้ใต้ `.bwoc/migrate-backup/` รันซ้ำจะไม่พบอะไรให้ทำ stub ต้องได้รับ trust ก่อนรัน (`bwoc skill trust <name>`) และเนื้อในเป็นงานของผู้เขียน — กฎเดียวกันใช้กับ skill ที่ยังไม่ได้ migrate: `bwoc check` เตือนอยู่ และ 4.0.0 จะปฏิเสธ
+
 ### ใน script
 
 ```bash
