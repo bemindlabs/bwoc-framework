@@ -113,6 +113,13 @@ What the loader guarantees:
 
 What it does **not** guarantee: that the script is correct. Whether the skill works is `bwoc skill verify`'s question, and whether it is safe to load is the operator's — one `--skill` naming a directory.
 
+**A runtime skill must be trusted before it runs.** Loading one is a decision about a program, not about a
+path: `bwoc skill trust <name|dir>` writes `<sha256>  <absolute-dir>` to `~/.bwoc/trusted-skills`, where the
+hash covers the script, its argument schema, and the `[runtime]` values that change behaviour — not the
+prose beside them. Edit the script and the entry stops matching; the loader refuses with the new hash and
+the line to add. `bwoc skill untrust <name|dir>` removes it. `BWOC_TRUST_SKILL=1` widens trust for one
+process, which is how CI and the eval fixtures run.
+
 `bwoc skill run <name|dir>` makes one call without a model: it loads the skill the same way a turn does and runs the script in the same isolated child, so what it prints is what the skill will do — a script that needs the network or the worktree fails here exactly as it would there. Arguments are the JSON document on stdin, or `--args`.
 
 A skill that names operations in `[contract].exposes` but has no `[runtime]` is a **document** claiming work: `bwoc check` calls it a **violation** (4.0.0). Write the program and declare it, or stop claiming the operations — `bwoc migrate <workspace> --to 4` writes a stub you can replace.
@@ -265,6 +272,9 @@ bwoc skill show <name> --json
 
 bwoc skill verify <name>            # run the gates command from [gates]
 bwoc skill verify --all             # verify every installed skill
+
+bwoc skill trust <name|dir>         # approve this exact content (fingerprint)
+bwoc skill untrust <name|dir>       # drop the approval
 
 bwoc skill run <name|dir>           # one call of a runtime skill, no model turn
 bwoc skill run <dir> --args '<json>' # arguments as a flag instead of stdin

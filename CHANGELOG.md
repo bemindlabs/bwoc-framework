@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - A Saṅgha lead's workers inherit its runtime: every `--skill` is forwarded to each worker as an absolute path, with the model, budgets and vetted mode.
 - `--lead-depth N` lets a task tree grow: a worker below the limit may write `.bwoc/subtasks.jsonl`, and the queue runs each line as a task of its own, in its own worktree, with the skills, model and budget that worker was given.
 - A team chat participant has a kind: `TeamChatMessage.kind` is `agent` (the default, and omitted when written) or `human`; `bwoc team say <team-id> "…" --as <name>` lets a person post, and a turn injects their line as `- **<name>** (human): …`.
+- **Security:** a `[runtime]` skill must be trusted before it runs. `bwoc skill trust <dir>` pins `<sha256>  <dir>` in `~/.bwoc/trusted-skills`, the hash covering the script, its argument schema and the `[runtime]` values that change behaviour; editing any of them needs trusting again and the refusal names the new fingerprint. `bwoc skill untrust` removes it; `BWOC_TRUST_SKILL=1` widens trust for one process (CI, eval fixtures).
 
 ## [v2026.12.25-1] — 2026-12-25 — 3.18.1
 

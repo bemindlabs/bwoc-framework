@@ -40,6 +40,8 @@ test-redteam = []
 # Lean shared types — bwoc-core carries only serde/toml/thiserror.
 # This dep does NOT violate the dep-quarantine invariant.
 bwoc-core = { path = "../bwoc-core" }
+# A skill's trust entry is a SHA-256 of its bytes; the harness computes it at load.
+sha2 = { workspace = true }
 
 # OpenTelemetry — OPTIONAL, behind the `otel` feature only (heavy + network
 # egress). Dep-quarantine: these never enter the default build.
