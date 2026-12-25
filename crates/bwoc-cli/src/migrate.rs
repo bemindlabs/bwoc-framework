@@ -831,9 +831,12 @@ mod tests {
         let reports = skills_pass(&root, true, true, "stamp");
         assert_eq!(reports.len(), 1);
         assert_eq!(reports[0].action, Action::WouldMigrate);
+        // Windows joins with `\`, so compare after normalizing the separator —
+        // the report is a path, not a fixed string.
         assert!(
             reports[0]
                 .path
+                .replace('\\', "/")
                 .ends_with("modules/skills/scorer/manifest.toml"),
             "{reports:?}"
         );
