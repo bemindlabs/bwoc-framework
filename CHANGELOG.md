@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Added
 
 - `bwoc migrate --to 4`: for every skill that names operations in `[contract].exposes` and has no `[runtime]`, write a `run.py` stub that fails honestly, `input.schema.json`, and a `[runtime]` block — keeping `exposes`, the skill and a backup of the manifest. Dry run by default via `--dry-run`, idempotent, nothing deleted (Phase 8, 3.21).
+- A team chat participant has a kind: `TeamChatMessage.kind` is `agent` (the default, and omitted when written) or `human`, so a log written before this change still parses and a reader can tell a person from an agent. `bwoc team say <team-id> "…" --as <name>` lets a person post; a turn injects their line as `- **<name>** (human): …` (Phase 9, 3.25/3.26).
 - `bwoc skill run <name|dir>` calls a runtime skill once without a model turn: the same isolated child, jail and timeout a turn uses, with the arguments as JSON on stdin or `--args`. `bwoc-harness --skill-run` is the parent half (Phase 8, 3.19).
 - `--lead-depth N` lets a task tree grow: a worker below the limit is told it may write `.bwoc/subtasks.jsonl`, and the queue runs each line as a task of its own — its own worktree, and the skills, model and budget that worker was given. `0` (default) keeps a flat tree (Phase 8, 3.24).
 - A Saṅgha lead's workers inherit its runtime: every `--skill` the lead was given is forwarded to each worker as an absolute path, alongside the model, budgets and vetted mode it already forwarded. Capability now reaches the child, which is the first half of recursive harnessing (Phase 8, 3.23).
@@ -1406,11 +1407,6 @@ Everything documented under the prior `[Unreleased]` "Phase 1 v2.0 work in progr
 
 **Open-source project hygiene**
 
-- `VISION.md` + `VISION.th.md` — project purpose, the arc BWOC models, success criteria, non-goals, tradeoff principles. Bilingual (EN canonical, TH translation).
-- `SECURITY.md` — coordinated disclosure process; scope; links to the existing threat model.
-- `CODE_OF_CONDUCT.md` — BWOC-native (Sīla 5 prohibitions + Brahmavihāra 4 dispositions); explicitly non-sectarian.
-- `VERSION.md` — current version mirror, source-of-truth pointer to `Cargo.toml`, SemVer policy, phase-vs-version distinction.
-- Root `README.md` Tech Stack section, badges (License · Rust · platforms · languages · status), table of contents, and footer (Contributing · Security · CoC · License).
 
 **Specification**
 

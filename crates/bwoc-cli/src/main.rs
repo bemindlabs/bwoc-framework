@@ -1044,6 +1044,21 @@ enum TeamCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Post to a team's shared chat log as a person (kind `human`).
+    Say {
+        /// Team id.
+        team_id: String,
+        /// The message.
+        text: String,
+        /// Who is speaking — a name the team can address. Required: BWOC never
+        /// posts in a person's name without one.
+        #[arg(long = "as")]
+        as_human: String,
+        #[arg(long = "workspace")]
+        workspace: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Retire a team — remove its membership file + task list.
     Retire {
         /// Team id to retire.
@@ -3185,6 +3200,13 @@ fn main() -> ExitCode {
                     json,
                 } => sangha::run_team_create(workspace, id, members, json),
                 TeamCommand::List { workspace, json } => sangha::run_team_list(workspace, json),
+                TeamCommand::Say {
+                    team_id,
+                    text,
+                    as_human,
+                    workspace,
+                    json,
+                } => sangha::run_team_say(workspace, team_id, text, as_human, json),
                 TeamCommand::Retire {
                     id,
                     workspace,
