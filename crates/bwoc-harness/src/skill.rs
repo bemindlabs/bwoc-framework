@@ -82,13 +82,24 @@ pub struct SkillTool {
     name: &'static str,
     description: &'static str,
     schema: Value,
+    /// The schema file's exact bytes — part of the trust fingerprint.
+    schema_bytes: Vec<u8>,
     exec: SkillExec,
 }
 
 impl SkillTool {
-    /// Load the skill in `dir`. Any defect is an error: a skill the operator
-    /// named must never be silently missing.
+    /// Load the skill in `dir`, refusing one the operator has not trusted at
+    /// this exact content. Any defect is an error: a skill the operator named
+    /// must never be silently missing.
     pub fn load(dir: &Path) -> Result<Self, HarnessError> {
+        let tool = Self::load_unchecked(dir)?;
+        tool.verify_trust(dir)?;
+        Ok(tool)
+    }
+
+    /// Load without the trust check. Only for tests and for the code path that
+    /// has already checked (the loader is the only gate that matters).
+    pub fn load_unchecked(dir: &Path) -> Result<Self, HarnessError> {
         let fail = |m: String| HarnessError::Other(format!("skill {}: {m}", dir.display()));
         let read = |name: &str| -> Result<String, HarnessError> {
             if Path::new(name).components().count() != 1
@@ -121,13 +132,15 @@ impl SkillTool {
         if script.len() > MAX_SCRIPT_BYTES {
             return Err(fail(format!("script exceeds {MAX_SCRIPT_BYTES} bytes")));
         }
+        let schema_body = read(&rt.input)?;
         let schema: Value =
-            serde_json::from_str(&read(&rt.input)?).map_err(|e| fail(format!("input: {e}")))?;
+            serde_json::from_str(&schema_body).map_err(|e| fail(format!("input: {e}")))?;
         Ok(Self {
             // Leaked for the `&'static str` ToolImpl API, as `McpTool` does.
             name: Box::leak(format!("skill__{}", m.skill.name).into_boxed_str()),
             description: Box::leak(m.skill.description.into_boxed_str()),
             schema,
+            schema_bytes: schema_body.into_bytes(),
             exec: SkillExec {
                 run: rt.run,
                 script,
@@ -135,6 +148,51 @@ impl SkillTool {
                 timeout_secs: rt.timeout_secs.clamp(1, MAX_TIMEOUT_SECS),
             },
         })
+    }
+}
+
+impl SkillTool {
+    /// Is this exact content trusted by the operator? A skill is trusted when
+    /// `~/.bwoc/trusted-skills` holds `<sha256>  <dir>` for it, or when
+    /// `BWOC_TRUST_SKILL=1` is set for this process.
+    ///
+    /// The hash covers what runs — the script, its argument schema, and the
+    /// `[runtime]` values that change behaviour — not the prose beside them, so
+    /// a SPEC typo never costs an approval and an edited script always does.
+    fn verify_trust(&self, dir: &Path) -> Result<(), HarnessError> {
+        use sha2::{Digest, Sha256};
+        let canonical = bwoc_core::skill_trust::canonical_bytes(
+            self.exec.script.as_bytes(),
+            self.schema_bytes.as_slice(),
+            &self.exec.run,
+            match self.exec.files {
+                FileAccess::None => "none",
+                FileAccess::Worktree => "worktree",
+            },
+            self.exec.timeout_secs,
+        );
+        let hash = format!("{:x}", Sha256::digest(&canonical));
+        if bwoc_core::skill_trust::is_trusted(dir, &hash) {
+            return Ok(());
+        }
+        let list = bwoc_core::skill_trust::list_path()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| "~/.bwoc/trusted-skills".to_string());
+        let reason = match bwoc_core::skill_trust::list_path()
+            .and_then(|l| bwoc_core::skill_trust::listed_hash_for(&l, dir))
+        {
+            Some(old) => format!(
+                "approved for different content (hash {}…); the script, its schema or its [runtime] values changed",
+                &old[..12.min(old.len())]
+            ),
+            None => "not trusted on this machine".to_string(),
+        };
+        Err(HarnessError::Other(format!(
+            "skill {}: {reason}.\n  Trust it with:  bwoc skill trust {}\n  or add this line to {list}:\n  {}",
+            dir.display(),
+            dir.display(),
+            bwoc_core::skill_trust::entry(&hash, dir)
+        )))
     }
 }
 
@@ -246,15 +304,40 @@ mod tests {
         let d = skill(&format!(
             "{HEAD}[runtime]\nrun = ['python3']\nscript = 'run.py'\ninput = 'in.json'\n"
         ));
-        let t = SkillTool::load(d.path()).unwrap();
+        let t = SkillTool::load_unchecked(d.path()).unwrap();
         assert_eq!(t.name(), "skill__demo");
         assert_eq!(t.skill_exec().unwrap().files, FileAccess::None);
     }
 
     #[test]
+    fn load_refuses_an_untrusted_skill_and_says_how_to_trust_it() {
+        // Skip when the operator widened trust for this process (CI does).
+        if std::env::var_os(bwoc_core::skill_trust::ENV_TRUST_SKILL).is_some() {
+            return;
+        }
+        let d = skill(&format!(
+            "{HEAD}[runtime]\nrun = ['python3']\nscript = 'run.py'\ninput = 'in.json'\n"
+        ));
+        let err = match SkillTool::load(d.path()) {
+            Ok(_) => panic!("an untrusted skill must not load"),
+            Err(e) => e.to_string(),
+        };
+        assert!(err.contains("not trusted on this machine"), "{err}");
+        assert!(err.contains("bwoc skill trust"), "{err}");
+        // The line the operator has to add carries a 64-hex fingerprint and the
+        // directory itself.
+        assert!(err.contains(d.path().to_str().unwrap()), "{err}");
+        assert!(
+            err.split_whitespace()
+                .any(|w| w.len() == 64 && w.bytes().all(|b| b.is_ascii_hexdigit())),
+            "no fingerprint in: {err}"
+        );
+    }
+
+    #[test]
     fn refuses_a_document_an_unknown_key_and_a_script_outside() {
         let load = |body: &str| {
-            SkillTool::load(skill(body).path())
+            SkillTool::load_unchecked(skill(body).path())
                 .err()
                 .unwrap()
                 .to_string()

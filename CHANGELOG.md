@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- **Security:** a `[runtime]` skill must be trusted before it runs. `bwoc skill trust <dir>` pins `<sha256>  <dir>` in `~/.bwoc/trusted-skills`, the hash covering the script, its argument schema and the `[runtime]` values that change behaviour; editing any of them needs trusting again, and the refusal names the new fingerprint. `bwoc skill untrust` removes it; `BWOC_TRUST_SKILL=1` widens trust for one process (CI, eval fixtures) (Phase 8, 3.22).
 - `bwoc migrate --to 4`: for every skill that names operations in `[contract].exposes` and has no `[runtime]`, write a `run.py` stub that fails honestly, `input.schema.json`, and a `[runtime]` block — keeping `exposes`, the skill and a backup of the manifest. Dry run by default via `--dry-run`, idempotent, nothing deleted (Phase 8, 3.21).
 - A `facts` document kind: `bwoc doc new facts <title>` writes a table page for the values an agent must know and a person can review — an SLA table, a scope boundary, who approves what — which is where text stays after a skill stops claiming work it cannot do (Phase 8, 3.21).
 - A team chat participant has a kind: `TeamChatMessage.kind` is `agent` (the default, and omitted when written) or `human`, so a log written before this change still parses and a reader can tell a person from an agent. `bwoc team say <team-id> "…" --as <name>` lets a person post; a turn injects their line as `- **<name>** (human): …` (Phase 9, 3.25/3.26).

@@ -97,6 +97,9 @@ fn skill_run_runs_one_call_and_prints_its_output() {
     let skill = dir.path().join("echo-skill");
     let args = r#"{"findings":[{"id":"F1","vector":"AV:N"}]}"#;
     let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_bwoc-harness"))
+        // These fixtures are not in the operator's trust list; the override is
+        // the same one CI uses (BWOC_TRUST_SKILL=1).
+        .env("BWOC_TRUST_SKILL", "1")
         .args(["--skill-run", skill.to_str().unwrap()])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -127,6 +130,7 @@ fn skill_run_takes_arguments_from_the_flag_too() {
     let skill = dir.path().join("echo-skill");
     let args = r#"{"a":1}"#;
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_bwoc-harness"))
+        .env("BWOC_TRUST_SKILL", "1")
         .args(["--skill-run", skill.to_str().unwrap(), "--skill-args", args])
         .stdin(std::process::Stdio::null())
         .output()
