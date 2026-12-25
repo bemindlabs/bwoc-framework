@@ -339,10 +339,12 @@ decision เดินตาม protocol `proposed → discussing → voting → 
 | `participants` | array of string | ใช่ | agent id ที่ดึงจาก `bwoc team` ที่อ้างถึง participant นอก team ถูกปฏิเสธ |
 | `options` | array of string | ใช่ | ตัวเลือกที่กำลังตัดสิน (≥2) |
 | `rounds` | array | ใช่ | discussion rounds เรียงลำดับ แต่ละ round มี turns `{ participant, message_ref }` โดย `message_ref` ชี้ไป envelope ของ `bwoc send` ที่ถือ turn — inbox เป็น transport, record อ้างถึง ไม่ copy append-only |
-| `votes` | array | ใช่ | `{ participant, option, abstain }` ต่อผู้โหวต append-only; การโหวตซ้ำ append ไม่ทับ (trail คือจุดประสงค์) |
+| `votes` | array | ใช่ | `{ participant, option, abstain, kind }` ต่อผู้โหวต `kind` เป็น `agent` (ค่าตั้งต้น) หรือ `human` — ผู้อ่านต้องแยกคนออกจาก agent ได้ (Phase 9) append-only; การโหวตซ้ำ append ไม่ทับ (trail คือจุดประสงค์) |
 | `outcome` | string | ไม่ | ตัวเลือกที่ resolve ตัดออกจนกว่า `status = resolved` |
 | `dissent` | array | ไม่ | จุดยืนเสียงข้างน้อยที่บันทึก `{ participant, option, rationale }` รักษาไว้ ไม่ทิ้ง — การบันทึก dissent เป็นจุดประสงค์หนึ่งของ council |
 | `evidence_links` | array | ไม่ | **reuse [Evidence kinds](#evidence-kinds) ของ audit** — `{ kind, value, ... }` referent ที่หนุน decision ไม่มี evidence kind เฉพาะ council |
+| `grounds` | array | ดูด้านล่าง | ถ้อยคำที่การตัดสินใจนี้ตั้งอยู่บนนั้น เป็น `{ path, index? }` — ไฟล์ใน workspace บวกเลขบรรทัด (ถ้ามี) **จำเป็นต่อการ resolve** (Phase 9): `resolve` จะปฏิเสธถ้า grounds ว่าง เว้นแต่ส่ง `--no-grounds` คำพูดอ้างตรวจไม่ได้ แต่ path กับบรรทัดตรวจได้ |
+| `grounds_waived` | boolean | ไม่ | มีค่า `true` เมื่อ resolve ด้วย `--no-grounds` คือตัดสินใจนอกบทสนทนา; record บอกตรง ๆ ไม่แกล้งทำเป็นมี grounds |
 | `opened_at` | string (ISO 8601 datetime) | ใช่ | เวลาที่ propose decision |
 | `closed_at` | string (ISO 8601 datetime) | ไม่ | เวลาที่ resolve หรือ abandon ตัดออกขณะยังเปิด |
 
@@ -361,10 +363,11 @@ decision เดินตาม protocol `proposed → discussing → voting → 
   "participants": ["agent-jisoo", "agent-jennie", "agent-lisa", "agent-rose"],
   "options":      ["adopt", "defer"],
   "rounds":       [{ "round": 1, "turns": [{ "participant": "agent-jisoo", "message_ref": "msg-20260528T120000Z-a1b2c" }] }],
-  "votes":        [{ "participant": "agent-jisoo", "option": "adopt", "abstain": false }],
+  "votes":        [{ "participant": "agent-jisoo", "option": "adopt", "abstain": false, "kind": "agent" }],
   "outcome":      "adopt",
   "dissent":      [],
   "evidence_links": [{ "kind": "file", "value": "notes/2026-05-28_council-plugin-architecture.md" }],
+  "grounds":      [{ "path": ".bwoc/teams/squad/chat.jsonl", "index": 12 }],
   "opened_at":    "2026-05-28T12:00:00Z",
   "closed_at":    "2026-05-28T12:30:00Z"
 }
