@@ -1241,6 +1241,22 @@ async fn score_fixture(
     Ok(result)
 }
 
+/// Does the team whose chat this session joined allow a `personal` memory into
+/// a turn? Phase 9, 3.29: the rule lives in the team's own `team.toml`, beside
+/// `chat.jsonl`, and the default — no file, no opt-in — is "never".
+fn team_allows_personal(team_chat: Option<&std::path::Path>) -> bool {
+    let Some(chat) = team_chat else {
+        // A solo session has no team roster to consult; a `personal` memory is
+        // its owner's, so it is not injected by default.
+        return false;
+    };
+    let team_toml = chat.with_file_name("team.toml");
+    std::fs::read_to_string(&team_toml)
+        .ok()
+        .and_then(|body| bwoc_core::team::Team::from_toml(&body).ok())
+        .is_some_and(|team| team.visibility.allows_personal())
+}
+
 /// `--skill-run DIR`: one call of a runtime skill, no model turn. This is the
 /// parent half of the same isolated child a turn uses — same jail, same
 /// timeout, same scrubbed environment — so what it prints is what the skill
@@ -1750,7 +1766,13 @@ async fn run_chat_mode(
     let mut registry = default_registry();
     register_skills(&mut registry, &args.skill)?;
     if let Some(dm) = &deep_memory {
-        registry.register(bwoc_harness::deep_memory::MemorySearch::new(dm.clone()));
+        // Phase 9, 3.29: a session in a team's chat obeys that team's rule —
+        // by default `personal` memories never reach the turn.
+        let mut tool = bwoc_harness::deep_memory::MemorySearch::new(dm.clone());
+        if !team_allows_personal(args.team_chat.as_deref()) {
+            tool = tool.excluding_personal();
+        }
+        registry.register(tool);
     }
     // Chat-only, in-process tools (never marshalled into the turn-executor
     // child). `webfetch` is network egress: `ask` under the default policy.

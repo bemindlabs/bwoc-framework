@@ -47,6 +47,9 @@ pub struct Memory {
 pub struct Filter {
     pub by: Option<String>,
     pub scope: Option<String>,
+    /// Scopes to drop from the answer (Phase 9, 3.29): a team whose rule keeps
+    /// `personal` out of a turn asks for that here.
+    pub exclude_scope: Option<String>,
 }
 
 /// A handle to the SQLite-backed store.
@@ -369,6 +372,9 @@ impl Store {
             }
             if let Some(scope) = &f.scope {
                 scored.retain(|m| &m.scope == scope);
+            }
+            if let Some(excluded) = &f.exclude_scope {
+                scored.retain(|m| &m.scope != excluded);
             }
         }
         scored.sort_by(|a, b| b.score.total_cmp(&a.score));

@@ -154,7 +154,24 @@ impl DeepMemoryCmd {
 
     /// `search "<query>"`: semantic recall mid-run (powers `memory_search`).
     pub async fn search(&self, query: &str) -> Result<String, String> {
-        self.invoke(&["search", query], SEARCH_TIMEOUT).await
+        self.search_filtered(query, None).await
+    }
+
+    /// [`Self::search`] that drops one scope (Phase 9, 3.29): a team whose rule
+    /// keeps `personal` out of a turn passes `Some("personal")` here, and a
+    /// backend that does not know `--exclude-scope` ignores the flag.
+    pub async fn search_filtered(
+        &self,
+        query: &str,
+        exclude_scope: Option<&str>,
+    ) -> Result<String, String> {
+        match exclude_scope {
+            Some(scope) => {
+                self.invoke(&["search", query, "--exclude-scope", scope], SEARCH_TIMEOUT)
+                    .await
+            }
+            None => self.invoke(&["search", query], SEARCH_TIMEOUT).await,
+        }
     }
 
     /// `mine <artifact> --mode <mode>`: persist this session's history at
@@ -219,11 +236,23 @@ pub fn wake_up_block(text: &str) -> String {
 /// verb), so chat's default policy allows it alongside `memory_read`.
 pub struct MemorySearch {
     dm: DeepMemoryCmd,
+    /// Scope to keep out of recall (Phase 9, 3.29). A team whose visibility
+    /// rule says `personal` never reaches a turn sets this to `"personal"`.
+    exclude_scope: Option<&'static str>,
 }
 
 impl MemorySearch {
     pub fn new(dm: DeepMemoryCmd) -> Self {
-        Self { dm }
+        Self {
+            dm,
+            exclude_scope: None,
+        }
+    }
+
+    /// Keep `personal` memories out of this tool's answers.
+    pub fn excluding_personal(mut self) -> Self {
+        self.exclude_scope = Some("personal");
+        self
     }
 }
 
@@ -260,7 +289,7 @@ impl ToolImpl for MemorySearch {
                 reason: "`query` is required".to_string(),
             });
         }
-        match self.dm.search(query).await {
+        match self.dm.search_filtered(query, self.exclude_scope).await {
             Ok(out) if out.trim().is_empty() => Ok("(no matching memories)".to_string()),
             Ok(out) => Ok(out),
             Err(e) => Err(HarnessError::ToolExecution {

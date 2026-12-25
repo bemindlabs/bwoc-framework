@@ -64,6 +64,9 @@ enum Command {
         /// Only memories in this scope: `team` | `participant` | `personal`.
         #[arg(long)]
         scope: Option<String>,
+        /// Drop memories in this scope — a team rule that keeps `personal` out.
+        #[arg(long = "exclude-scope")]
+        exclude_scope: Option<String>,
     },
     /// Persist session learnings under a path into the store.
     Mine {
@@ -143,9 +146,14 @@ fn main() -> ExitCode {
             limit,
             by,
             scope,
+            exclude_scope,
         } => {
             let emb = make_embedder();
-            let filter = bwoc_deep_memory::store::Filter { by, scope };
+            let filter = bwoc_deep_memory::store::Filter {
+                by,
+                scope,
+                exclude_scope,
+            };
             match search_filtered(&store, &emb, &query, limit, Some(&filter)) {
                 Ok(mems) => {
                     print!("{}", render(&mems, true));
