@@ -154,6 +154,8 @@ use crate::jail::{JailSpec, JailStatus};
 use crate::sandbox::OsSandbox;
 #[cfg(unix)]
 use crate::sandbox::{make_os_sandbox, scrub_env};
+#[cfg(unix)]
+use crate::skill::{FileAccess, SkillExec};
 use crate::tools::registry::{default_registry, dispatch_rich};
 use crate::tools::{ToolContext, ToolRegistry};
 use bwoc_core::trust::TrustLevel;
@@ -213,6 +215,10 @@ struct WireRequest {
     /// When true the child returns an introspection report instead of running a
     /// tool — used by the isolation tests (C9–C12).
     selftest: bool,
+    /// A runtime skill to run instead of a registry tool. Only the parent can
+    /// set it (the frame is token-checked).
+    #[serde(default)]
+    skill: Option<SkillExec>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -638,7 +644,11 @@ pub async fn execute_proceeded(
     // C5 applies in every unix build: an un-marshallable tool is denied
     // fail-closed and never reaches in-process execution.
     #[cfg(unix)]
-    if !is_marshallable_tool(tool_name) {
+    let skill = registry
+        .get(tool_name)
+        .and_then(|t| t.skill_exec().cloned());
+    #[cfg(unix)]
+    if skill.is_none() && !is_marshallable_tool(tool_name) {
         eprintln!(
             "[bwoc-harness] process-isolation DENY (un-marshallable) \
              tool=`{tool_name}` turn_trust={turn_trust:?}"
@@ -666,7 +676,7 @@ pub async fn execute_proceeded(
             workdir: ctx.workdir.clone(),
             confine: ctx.confine,
         };
-        let out = execute_via_isolated_process(inv).await;
+        let out = execute_via_isolated_process(inv, skill).await;
         ExecOutcome {
             content: out.content,
             images: out.images,
@@ -780,7 +790,10 @@ pub enum ForgeMode {
 /// return the tool result string. Any spawn/IPC failure is surfaced as an error
 /// string — there is **no in-process fallback** (fail-closed).
 #[cfg(unix)]
-pub async fn execute_via_isolated_process(inv: ToolInvocation) -> crate::tools::ToolOutput {
+pub async fn execute_via_isolated_process(
+    inv: ToolInvocation,
+    skill: Option<SkillExec>,
+) -> crate::tools::ToolOutput {
     use crate::tools::ToolOutput;
     let program = match std::env::current_exe() {
         Ok(p) => p,
@@ -791,8 +804,8 @@ pub async fn execute_via_isolated_process(inv: ToolInvocation) -> crate::tools::
             ));
         }
     };
-    tokio::task::spawn_blocking(
-        move || match roundtrip(&program, &inv, false, ForgeMode::Valid) {
+    tokio::task::spawn_blocking(move || {
+        match roundtrip(&program, &inv, skill.as_ref(), false, ForgeMode::Valid) {
             Ok(out) => ToolOutput {
                 content: out.content,
                 images: out.images,
@@ -801,8 +814,8 @@ pub async fn execute_via_isolated_process(inv: ToolInvocation) -> crate::tools::
                 "error: isolated tool execution failed: {e} \
              (fail-closed, no in-process fallback) [Phase 5 t5]"
             )),
-        },
-    )
+        }
+    })
     .await
     .unwrap_or_else(|e| {
         ToolOutput::text(format!(
@@ -814,7 +827,17 @@ pub async fn execute_via_isolated_process(inv: ToolInvocation) -> crate::tools::
 /// Run a tool in an isolated child (test/explicit-program form).
 #[cfg(unix)]
 pub fn run_isolated(program: &Path, inv: &ToolInvocation) -> std::io::Result<ExecutorOutcome> {
-    roundtrip(program, inv, false, ForgeMode::Valid)
+    roundtrip(program, inv, None, false, ForgeMode::Valid)
+}
+
+/// Run a skill in an isolated child (explicit-program form).
+#[cfg(unix)]
+pub fn run_skill_isolated(
+    program: &Path,
+    inv: &ToolInvocation,
+    skill: &SkillExec,
+) -> std::io::Result<ExecutorOutcome> {
+    roundtrip(program, inv, Some(skill), false, ForgeMode::Valid)
 }
 
 /// Drive a `selftest` round trip against `program`, returning the introspection
@@ -827,7 +850,7 @@ pub fn run_isolated_selftest(program: &Path, workdir: &Path) -> std::io::Result<
         workdir: workdir.to_path_buf(),
         confine: true,
     };
-    roundtrip(program, &inv, true, ForgeMode::Valid)
+    roundtrip(program, &inv, None, true, ForgeMode::Valid)
 }
 
 /// Run a tool round trip with a forged authority channel (test-only, C13/C2).
@@ -837,7 +860,7 @@ pub fn run_isolated_forged(
     inv: &ToolInvocation,
     forge: ForgeMode,
 ) -> std::io::Result<ExecutorOutcome> {
-    roundtrip(program, inv, false, forge)
+    roundtrip(program, inv, None, false, forge)
 }
 
 /// The parent half of the one-shot IPC: spawn the child, send one framed
@@ -846,6 +869,7 @@ pub fn run_isolated_forged(
 fn roundtrip(
     program: &Path,
     inv: &ToolInvocation,
+    skill: Option<&SkillExec>,
     selftest: bool,
     forge: ForgeMode,
 ) -> std::io::Result<ExecutorOutcome> {
@@ -878,7 +902,13 @@ fn roundtrip(
     // overwritten from inside the jail). The SessionTrust checkpoint dir lives
     // under `$BWOC_HOME`/`$HOME` — outside this rw set — so the child cannot
     // write it (M2 / C8): confinement is structural, not a runtime check.
-    let jail_spec = JailSpec::executor(&inv.workdir, &tmp_path, program);
+    // A skill that did not ask for the worktree gets the tempdir as its only
+    // writable tree, so the jail hides the worktree from it.
+    let workdir = match skill {
+        Some(s) if s.files == FileAccess::None => &tmp_path,
+        _ => &inv.workdir,
+    };
+    let jail_spec = JailSpec::executor(workdir, &tmp_path, program);
 
     // Prepare the platform jail. Linux: a Landlock ruleset built in the PARENT
     // (only the restrict syscall runs post-fork — async-signal-safe). macOS: a
@@ -925,6 +955,13 @@ fn roundtrip(
         });
         JailStatus::Unavailable
     };
+
+    // A skill is someone else's program: no jail, no run.
+    if skill.is_some() && jail_status == JailStatus::Unavailable {
+        return Err(std::io::Error::other(
+            "this system cannot jail the process, so the skill was not run",
+        ));
+    }
 
     // t11 — compile the seccomp-bpf egress filter in the PARENT (the seccompiler
     // BPF assembly allocates; only the prctl install runs post-fork). On Linux a
@@ -1116,9 +1153,10 @@ fn roundtrip(
         },
         tool_name: inv.tool_name.clone(),
         args_json: inv.args_json.clone(),
-        workdir: inv.workdir.clone(),
+        workdir: workdir.clone(),
         confine: inv.confine,
         selftest,
+        skill: skill.cloned(),
     };
     let payload = serde_json::to_vec(&req).map_err(std::io::Error::other)?;
     write_frame(&mut parent_sock, &payload)?;
@@ -1226,7 +1264,7 @@ pub fn run_executor_blocking() -> i32 {
 
     // C5 (defence in depth): even past the gate, only default-registry tools run
     // in the child — a fresh child has no MCP/dynamic/keyring tools registered.
-    if !is_marshallable_tool(&req.tool_name) {
+    if req.skill.is_none() && !is_marshallable_tool(&req.tool_name) {
         let content = format!(
             "error: tool `{}` is not marshallable into the isolated executor; \
              denied (fail-closed) [Phase 5 t5]",
@@ -1248,7 +1286,14 @@ pub fn run_executor_blocking() -> i32 {
             return 5;
         }
     };
-    let content = rt.block_on(execute_one(&req));
+    let content = rt.block_on(async {
+        match &req.skill {
+            Some(s) => crate::tools::ToolOutput::text(
+                crate::skill::run_in_child(s, &req.args_json, &req.workdir).await,
+            ),
+            None => execute_one(&req).await,
+        }
+    });
     let _ = respond(&mut sock, content);
     0
 }

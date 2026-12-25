@@ -11,6 +11,7 @@ use crate::error::HarnessResult;
 use crate::policy::{PolicyOutcome, run_pipeline};
 use crate::provider::{ChatMessage, ProviderClient, ToolCall};
 use crate::sandbox::make_os_sandbox;
+use crate::skill::FileAccess;
 use crate::tools::{ToolContext, ToolRegistry};
 use crate::turn_executor::execute_proceeded;
 use bwoc_core::trust::TrustLevel;
@@ -56,8 +57,22 @@ pub(super) async fn execute_tool_calls(
         let workdir = ctx.workdir.clone();
         let policy = config.policy.clone();
         let is_tty = config.is_tty;
+        // The Layer-0 gate is about blast radius, and a skill jailed with no
+        // files and no network has none: it only maps arguments to text. That is
+        // enforced, not declared, so a tainted turn may still call it. Guardrails
+        // and the permission policy apply as usual. Linux only — the macOS jail
+        // does not hide files from reads.
+        let harmless = cfg!(target_os = "linux")
+            && registry
+                .get(&name)
+                .is_some_and(|t| t.skill_exec().is_some_and(|s| s.files == FileAccess::None));
+        let gate_trust = if harmless {
+            TrustLevel::Trusted
+        } else {
+            turn_trust
+        };
         let outcome = tokio::task::spawn_blocking(move || {
-            run_pipeline(&name, &args, &workdir, &policy, is_tty, turn_trust, None)
+            run_pipeline(&name, &args, &workdir, &policy, is_tty, gate_trust, None)
         })
         .await
         // A panic in the policy task is near-impossible, but fail **closed** if
@@ -306,4 +321,50 @@ struct ToolCallAccumulator {
     kind: String,
     name: String,
     args_buf: String,
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod skill_gate_tests {
+    use super::*;
+    use crate::provider::types::FunctionCall;
+
+    async fn call(files: &str, mode: crate::policy::Mode) -> ToolCallResult {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(
+            d.path().join("manifest.toml"),
+            format!(
+                "[skill]\nname = 't'\ndescription = 'd'\n[runtime]\nrun = ['sh']\n\
+                 script = 'run.sh'\ninput = 'in.json'\nfiles = '{files}'\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(d.path().join("run.sh"), "cat").unwrap();
+        std::fs::write(d.path().join("in.json"), "{}").unwrap();
+        let mut registry = ToolRegistry::new();
+        registry.register(crate::skill::SkillTool::load(d.path()).unwrap());
+        let mut config = LoopConfig::default();
+        config.policy.default_mode = mode;
+        let calls = [ToolCall {
+            id: "1".into(),
+            kind: "function".into(),
+            function: FunctionCall {
+                name: "skill__t".into(),
+                arguments: "{}".into(),
+            },
+        }];
+        let ctx = ToolContext::new(d.path());
+        execute_tool_calls(&calls, &registry, &ctx, &config, TrustLevel::Untrusted)
+            .await
+            .remove(0)
+    }
+
+    #[tokio::test]
+    async fn an_untrusted_turn_may_call_only_a_skill_with_no_files() {
+        use crate::policy::Mode;
+        assert!(!call("none", Mode::Allow).await.denied);
+        assert!(call("worktree", Mode::Allow).await.capability_denied);
+        // The operator's policy still has the last word.
+        let refused = call("none", Mode::Deny).await;
+        assert!(refused.denied && !refused.capability_denied);
+    }
 }

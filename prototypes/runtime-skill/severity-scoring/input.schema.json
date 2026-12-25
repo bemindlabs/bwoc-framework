@@ -1,0 +1,20 @@
+{
+  "type": "object",
+  "properties": {
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "vector": {
+            "type": "string",
+            "description": "CVSS v3.1 base vector, e.g. AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N"
+          }
+        },
+        "required": ["id", "vector"]
+      }
+    }
+  },
+  "required": ["findings"]
+}
