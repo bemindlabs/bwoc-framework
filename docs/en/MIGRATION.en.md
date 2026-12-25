@@ -117,6 +117,25 @@ an agent has `config.manifest.json`.
 bwoc migrate --all --json --yes
 ```
 
+### Preparing for 4.0.0 — `--to 4`
+
+```bash
+bwoc migrate <workspace> --to 4 --dry-run   # what would gain a runtime
+bwoc migrate <workspace> --to 4 --yes       # write the stubs
+```
+
+`schema_version` and the specification marker are separate from a **rule**
+migration, and 4.0.0 brings one: a skill that names operations in
+`[contract].exposes` must be a program, not a document. `--to 4` walks
+`modules/skills/*` and, for each skill that claims operations and has no
+`[runtime]` table, writes `run.py` (a stub that fails and says so),
+`input.schema.json`, and a `[runtime]` block. It keeps `exposes`, keeps the
+skill, backs the manifest up under `.bwoc/migrate-backup/`, and a second run
+finds nothing to do. The stub must be trusted before it runs
+(`bwoc skill trust <name>`), and its body is the author's to write — the same
+rule applies to a skill that never migrated: `bwoc check` warns today and
+4.0.0 will refuse it.
+
 `--json` requires `--yes`, since it writes without prompting. The report:
 
 ```json
