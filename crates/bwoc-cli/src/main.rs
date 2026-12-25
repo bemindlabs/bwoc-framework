@@ -181,6 +181,11 @@ enum Commands {
         /// `<root>/.bwoc/migrate-backup/`.
         #[arg(long = "no-backup")]
         no_backup: bool,
+        /// Also apply a version's *rule* migration. `4` gives every skill that
+        /// claims operations a `[runtime]` table and a stub program, so the
+        /// workspace is ready for the 4.0.0 rule. Nothing is deleted.
+        #[arg(long = "to", value_name = "VERSION")]
+        to: Option<String>,
     },
     /// Incarnate a new agent from the template (uppāda).
     New(Box<NewArgs>),
@@ -3015,6 +3020,7 @@ fn main() -> ExitCode {
             json,
             yes,
             no_backup,
+            to,
         }) => {
             let code = migrate::run(migrate::MigrateArgs {
                 path,
@@ -3024,6 +3030,7 @@ fn main() -> ExitCode {
                 json,
                 yes,
                 no_backup,
+                to,
             });
             ExitCode::from(u8::try_from(code).unwrap_or(1))
         }

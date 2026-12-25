@@ -64,6 +64,10 @@ pub struct MigrateArgs {
     pub yes: bool,
     /// Skip the backup copy. The operator is asserting they have their own.
     pub no_backup: bool,
+    /// Target version for the *rule* migrations, not the schema marker. `4`
+    /// prepares skills for the 4.0.0 rule that a skill which claims operations
+    /// must be executable (Phase 8, 3.21). Absent = schema migration only.
+    pub to: Option<String>,
 }
 
 /// What happened to one artifact.
@@ -138,6 +142,29 @@ pub fn run(args: MigrateArgs) -> i32 {
             reports.push(migrate_artifact(
                 root,
                 rel,
+                args.dry_run,
+                args.no_backup,
+                &backup_stamp,
+            ));
+        }
+    }
+
+    // `--to 4` — the rule migration. Separate from the schema marker: it edits
+    // skills, not control-plane files, and it never deletes anything.
+    let wants_v4 = match args.to.as_deref() {
+        None => false,
+        Some(v) if v == "4" || v.starts_with("4.") => true,
+        Some(other) => {
+            eprintln!(
+                "bwoc migrate: unsupported --to {other} — this build knows `4`                  (the skill rule). Schema migrations run without --to."
+            );
+            return 2;
+        }
+    };
+    if wants_v4 {
+        for (root, _) in &roots {
+            reports.extend(skills_pass(
+                root,
                 args.dry_run,
                 args.no_backup,
                 &backup_stamp,
@@ -365,6 +392,142 @@ fn migrate_artifact(
 /// The relative path is preserved inside the backup directory rather than
 /// flattened, so restoring is a plain recursive copy back over the root and an
 /// operator can see at a glance which file each copy came from.
+/// Labels the report shows as `v<from> → v<to>`, beside the schema versions.
+const FROM_PROSE: &str = "3.x";
+const TO_RUNTIME: &str = "4.0";
+
+/// The 4.0.0 skill rule, applied to `modules/skills/*` under `root`.
+///
+/// A skill that names operations in `[contract].exposes` but has no `[runtime]`
+/// is a document claiming work. The rule gives it the two things it must have
+/// to stay honest: a program and a `[runtime]` table. The program is a stub that
+/// fails and says so — replacing it with the real implementation is the
+/// author's job, not a migration's. Nothing is deleted, `exposes` is kept, and a
+/// second run finds nothing to do.
+fn skills_pass(root: &Path, dry_run: bool, no_backup: bool, stamp: &str) -> Vec<TargetReport> {
+    let mut out = Vec::new();
+    for dir in crate::check::discover_skill_dirs(root) {
+        let manifest = dir.join("manifest.toml");
+        let rel = manifest
+            .strip_prefix(root)
+            .unwrap_or(&manifest)
+            .display()
+            .to_string();
+        let text = match std::fs::read_to_string(&manifest) {
+            Ok(t) => t,
+            Err(e) => {
+                out.push(TargetReport {
+                    path: rel,
+                    from: FROM_PROSE.into(),
+                    to: TO_RUNTIME.into(),
+                    action: Action::Failed,
+                    backup: None,
+                    error: Some(format!("manifest.toml unreadable: {e}")),
+                });
+                continue;
+            }
+        };
+        let Ok(value) = toml::from_str::<toml::Value>(&text) else {
+            out.push(TargetReport {
+                path: rel,
+                from: "prose".into(),
+                to: "runtime-stub".into(),
+                action: Action::Failed,
+                backup: None,
+                error: Some("manifest.toml is not valid TOML".into()),
+            });
+            continue;
+        };
+        let claims = value
+            .get("contract")
+            .and_then(|c| c.get("exposes"))
+            .and_then(|v| v.as_array())
+            .is_some_and(|a| !a.is_empty());
+        let has_runtime = value.get("runtime").is_some();
+        let (action, error) = if !claims || has_runtime {
+            (Action::AlreadyCurrent, None)
+        } else if dry_run {
+            (Action::WouldMigrate, None)
+        } else {
+            match write_skill_stub(&dir, &manifest, &text, root, no_backup, stamp) {
+                Ok(_) => (Action::Migrated, None),
+                Err(e) => (Action::Failed, Some(e)),
+            }
+        };
+        out.push(TargetReport {
+            path: rel,
+            from: FROM_PROSE.into(),
+            to: TO_RUNTIME.into(),
+            action,
+            backup: None,
+            error,
+        });
+    }
+    out
+}
+
+/// Write `run.py`, `input.schema.json` and a `[runtime]` table into one skill.
+fn write_skill_stub(
+    dir: &Path,
+    manifest: &Path,
+    original: &str,
+    root: &Path,
+    no_backup: bool,
+    stamp: &str,
+) -> Result<(), String> {
+    let name = dir
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "skill".to_string());
+
+    let run_py = dir.join("run.py");
+    if !run_py.exists() {
+        std::fs::write(&run_py, stub_program(&name))
+            .map_err(|e| format!("cannot write {}: {e}", run_py.display()))?;
+    }
+    let schema = dir.join("input.schema.json");
+    if !schema.exists() {
+        std::fs::write(&schema, STUB_SCHEMA)
+            .map_err(|e| format!("cannot write {}: {e}", schema.display()))?;
+    }
+
+    let mut body = original.to_string();
+    if !body.ends_with('\n') {
+        body.push('\n');
+    }
+    body.push_str(STUB_RUNTIME_TABLE);
+
+    if !no_backup {
+        let rel = manifest
+            .strip_prefix(root)
+            .unwrap_or(manifest)
+            .display()
+            .to_string();
+        write_backup(root, &rel, original, stamp)
+            .map_err(|e| format!("cannot back up the manifest: {e}"))?;
+    }
+    std::fs::write(manifest, body).map_err(|e| format!("cannot write {}: {e}", manifest.display()))
+}
+
+/// What a stub says when it runs: the truth, on stderr, with a non-zero exit.
+fn stub_program(name: &str) -> String {
+    let doc = format!(
+        "\"\"\"Not implemented yet.\n\n\
+         `bwoc migrate --to 4` wrote this stub because `{name}` claims operations in\n\
+         [contract].exposes but had no runtime. Replace this body with the real\n\
+         implementation; until then the skill fails instead of pretending.\n\
+         \"\"\"\n"
+    );
+    let body = "import json\nimport sys\n\ntry:\n    json.load(sys.stdin)\nexcept Exception:\n    pass\n\n";
+    format!(
+        "{doc}{body}print(\"error: {name} is not implemented yet (see SPEC.md)\", file=sys.stderr)\nsys.exit(2)\n"
+    )
+}
+
+const STUB_SCHEMA: &str = "{\n  \"type\": \"object\",\n  \"properties\": {}\n}\n";
+
+const STUB_RUNTIME_TABLE: &str = "\n[runtime]\nrun = [\"python3\", \"-I\"]\nscript = \"run.py\"\ninput = \"input.schema.json\"\nfiles = \"none\"\ntimeout_secs = 10\n";
+
 fn write_backup(root: &Path, rel: &str, text: &str, stamp: &str) -> std::io::Result<PathBuf> {
     let dest = root.join(".bwoc/migrate-backup").join(stamp).join(rel);
     if let Some(parent) = dest.parent() {
@@ -644,6 +807,97 @@ fn print_report(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ── `--to 4`: the skill rule ────────────────────────────────────────────
+
+    /// A workspace with one prose skill (claims `score`, no `[runtime]`).
+    fn workspace_with_prose_skill(label: &str) -> PathBuf {
+        let root =
+            std::env::temp_dir().join(format!("bwoc-migrate-4-{label}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let skill = root.join("modules/skills/scorer");
+        std::fs::create_dir_all(&skill).unwrap();
+        std::fs::write(
+            skill.join("manifest.toml"),
+            "[skill]\nname = \"scorer\"\nversion = \"0.1.0\"\ndescription = \"d\"\nmaturity = \"L1\"\n\n[contract]\nexposes = [\"score\"]\n",
+        )
+        .unwrap();
+        root
+    }
+
+    #[test]
+    fn dry_run_reports_the_skill_and_writes_nothing() {
+        let root = workspace_with_prose_skill("dry");
+        let reports = skills_pass(&root, true, true, "stamp");
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].action, Action::WouldMigrate);
+        assert!(
+            reports[0]
+                .path
+                .ends_with("modules/skills/scorer/manifest.toml"),
+            "{reports:?}"
+        );
+        assert!(!root.join("modules/skills/scorer/run.py").exists());
+        let body =
+            std::fs::read_to_string(root.join("modules/skills/scorer/manifest.toml")).unwrap();
+        assert!(!body.contains("[runtime]"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_skills_pass_gives_a_prose_skill_a_runtime_and_a_stub() {
+        let root = workspace_with_prose_skill("write");
+        let reports = skills_pass(&root, false, false, "stamp");
+        assert_eq!(reports[0].action, Action::Migrated, "{reports:?}");
+
+        let dir = root.join("modules/skills/scorer");
+        let manifest = std::fs::read_to_string(dir.join("manifest.toml")).unwrap();
+        assert!(manifest.contains("[runtime]"), "{manifest}");
+        assert!(
+            manifest.contains("exposes = [\"score\"]"),
+            "the claim is kept: {manifest}"
+        );
+        let parsed: toml::Value = toml::from_str(&manifest).expect("still valid TOML");
+        assert!(parsed.get("runtime").is_some());
+
+        let stub = std::fs::read_to_string(dir.join("run.py")).unwrap();
+        assert!(stub.contains("not implemented"), "{stub}");
+        assert!(dir.join("input.schema.json").exists());
+
+        // A backup of the original manifest exists.
+        let backup = root.join(".bwoc/migrate-backup/stamp/modules/skills/scorer/manifest.toml");
+        assert!(backup.exists(), "no backup at {}", backup.display());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_skills_pass_is_idempotent_and_leaves_a_runtime_skill_alone() {
+        let root = workspace_with_prose_skill("idem");
+        assert_eq!(
+            skills_pass(&root, false, true, "s")[0].action,
+            Action::Migrated
+        );
+        assert_eq!(
+            skills_pass(&root, false, true, "s")[0].action,
+            Action::AlreadyCurrent,
+            "a second run finds nothing to do"
+        );
+
+        // A skill that already declares a runtime is not touched.
+        let skill = root.join("modules/skills/runner");
+        std::fs::create_dir_all(&skill).unwrap();
+        let body = "[skill]\nname = \"runner\"\nversion = \"0.1.0\"\ndescription = \"d\"\nmaturity = \"L1\"\n\n[contract]\nexposes = [\"run\"]\n\n[runtime]\nrun = [\"sh\"]\nscript = \"x.sh\"\ninput = \"x.json\"\n";
+        std::fs::write(skill.join("manifest.toml"), body).unwrap();
+        let reports = skills_pass(&root, false, true, "s");
+        let runner = reports.iter().find(|r| r.path.contains("runner")).unwrap();
+        assert_eq!(runner.action, Action::AlreadyCurrent);
+        assert_eq!(
+            std::fs::read_to_string(skill.join("manifest.toml")).unwrap(),
+            body
+        );
+        assert!(!skill.join("run.py").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     // ── TOML marker ──────────────────────────────────────────────────────────
 
