@@ -33,6 +33,7 @@
 //! to the harness, never heavy deps to bwoc-core.
 
 use std::collections::HashSet;
+use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -150,6 +151,9 @@ pub struct WorkItem {
     pub worktree_path: PathBuf,
     /// One-shot channel to report the outcome back to the submitter.
     pub result_tx: oneshot::Sender<Result<(), HarnessError>>,
+    /// How deep this task sits in a decomposed tree. The lead submits at 0; a
+    /// task a worker hands back arrives at `depth + 1` (Phase 8, 3.24).
+    pub depth: u8,
 }
 
 // ---------------------------------------------------------------------------
@@ -196,6 +200,10 @@ pub struct TaskQueue {
 struct RunnerCtx {
     runner: Arc<dyn SpawnRunner>,
     config: Arc<WorkerConfig>,
+    /// A clone of the queue's sender: a worker that decomposed its task posts
+    /// the children back here instead of running them in-process (its own turn
+    /// is over by then, and the queue owns worktree creation).
+    sender: mpsc::Sender<WorkItem>,
 }
 
 impl TaskQueue {
@@ -232,7 +240,11 @@ impl TaskQueue {
         let in_flight: Arc<Mutex<HashSet<PathBuf>>> = Arc::new(Mutex::new(HashSet::new()));
         let in_flight_worker = Arc::clone(&in_flight);
         let cancel_worker = cancel.clone();
-        let ctx = RunnerCtx { runner, config };
+        let ctx = RunnerCtx {
+            runner,
+            config,
+            sender: tx.clone(),
+        };
 
         tokio::spawn(async move {
             run_worker(rx, in_flight_worker, cancel_worker, ctx, capacity.max(1)).await;
@@ -291,6 +303,99 @@ impl TaskQueue {
 // Worker loop
 // ---------------------------------------------------------------------------
 
+/// Post the tasks a finished worker handed back to the queue at `depth + 1`.
+///
+/// The contract is one JSON object per line in `<worktree>/.bwoc/subtasks.jsonl`:
+/// `{"id": "kebab-case", "title": "..."}`. Each child gets its own worktree cut
+/// from the same repository, and the same `WorkerConfig` — so it inherits the
+/// lead's skills, model and budget. A malformed line is reported and skipped:
+/// one bad line must not lose the rest of a decomposition.
+async fn hand_back(item: &WorkItem, ctx: &RunnerCtx) {
+    if ctx.config.max_depth == 0 || item.depth >= ctx.config.max_depth {
+        return;
+    }
+    let (Some(repo_root), Some(worktree_base)) = (
+        ctx.config.repo_root.as_ref(),
+        ctx.config.worktree_base.as_ref(),
+    ) else {
+        return;
+    };
+    let path = item.worktree_path.join(".bwoc").join("subtasks.jsonl");
+    let Ok(body) = fs::read_to_string(&path) else {
+        return;
+    };
+    for (id, title) in parse_subtasks(&body) {
+        let worktree = worktree_base.join(&id);
+        if let Err(e) = crate::worker::git_worktree_add(repo_root, &worktree) {
+            eprintln!("[bwoc-harness] subtasks: worktree add failed for `{id}`: {e}");
+            continue;
+        }
+        let (result_tx, _rx) = oneshot::channel();
+        let child = WorkItem {
+            task: Task::new(id.clone(), title, Vec::new()),
+            worktree_path: worktree,
+            result_tx,
+            depth: item.depth + 1,
+        };
+        if let Err(e) = ctx.sender.send(child).await {
+            eprintln!("[bwoc-harness] subtasks: enqueue failed for `{id}`: {e}");
+        }
+    }
+}
+
+/// Read a subtask file body into `(id, title)` pairs. One JSON object per line.
+///
+/// A line that is not JSON, lacks `id`/`title`, or carries an id that could not
+/// be a directory name is reported and dropped — the rest of the decomposition
+/// still runs. The id is validated here because it becomes a worktree path.
+fn parse_subtasks(body: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for (n, line) in body.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let parsed: serde_json::Value = match serde_json::from_str(line) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!(
+                    "[bwoc-harness] subtasks: line {} is not JSON ({e}) — skipped",
+                    n + 1
+                );
+                continue;
+            }
+        };
+        let (Some(id), Some(title)) = (
+            parsed.get("id").and_then(|v| v.as_str()),
+            parsed.get("title").and_then(|v| v.as_str()),
+        ) else {
+            eprintln!(
+                "[bwoc-harness] subtasks: line {} has no `id`/`title` — skipped",
+                n + 1
+            );
+            continue;
+        };
+        if !is_task_id(id) {
+            eprintln!("[bwoc-harness] subtasks: `{id}` is not a kebab-case id — skipped");
+            continue;
+        }
+        out.push((id.to_string(), title.to_string()));
+    }
+    out
+}
+
+/// `kebab-case`, at most 64 characters — the same shape a task id has, because
+/// it becomes a worktree directory name.
+fn is_task_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && !id.starts_with('-')
+        && !id.ends_with('-')
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
 /// The internal worker loop.  Receives `WorkItem`s and processes them, then
 /// sends the outcome back via the item's `result_tx` channel.
 ///
@@ -342,6 +447,11 @@ async fn run_worker(
                 r = execute_item(&item, &ctx) => r,
             };
             in_flight.lock().unwrap().remove(&worktree);
+            // A worker below the depth limit may hand work back (Phase 8, 3.24).
+            // Do it before reporting, so the parent already has children queued.
+            if let Ok(()) = &result {
+                hand_back(&item, &ctx).await;
+            }
             // Send outcome (ignore if the receiver has already dropped).
             let _ = item.result_tx.send(result);
             drop(permit); // free the slot only once the worker is fully done
@@ -389,6 +499,9 @@ async fn execute_item(item: &WorkItem, ctx: &RunnerCtx) -> Result<(), HarnessErr
         cost_limit: ctx.config.cost_limit,
         cost_per_1m: ctx.config.cost_per_1m,
         vetted_mode: ctx.config.vetted_mode.clone(),
+        skills: ctx.config.skills.clone(),
+        depth: item.depth,
+        max_depth: ctx.config.max_depth,
     };
     ctx.runner.run(&spec).await
 }
@@ -401,6 +514,7 @@ async fn execute_item(item: &WorkItem, ctx: &RunnerCtx) -> Result<(), HarnessErr
 mod tests {
     use super::*;
     use bwoc_core::team::Task;
+    use std::path::Path;
     use tempfile::TempDir;
     use tokio::sync::oneshot;
 
@@ -428,6 +542,7 @@ mod tests {
             task: pending_task("t1"),
             worktree_path: tmp.path().to_path_buf(),
             result_tx: tx,
+            depth: 0,
         };
 
         queue.submit(item).await.unwrap();
@@ -447,6 +562,7 @@ mod tests {
             task: pending_task("t1"),
             worktree_path: tmp.path().to_path_buf(),
             result_tx: tx1,
+            depth: 0,
         };
         queue.submit(item1).await.unwrap();
 
@@ -456,6 +572,7 @@ mod tests {
             task: pending_task("t2"),
             worktree_path: tmp.path().to_path_buf(),
             result_tx: tx2,
+            depth: 0,
         };
         let err = queue.submit(item2).await.unwrap_err();
         assert!(
@@ -485,6 +602,7 @@ mod tests {
                 task: pending_task("t1"),
                 worktree_path: wt1,
                 result_tx: tx1,
+                depth: 0,
             })
             .await
             .unwrap();
@@ -495,6 +613,7 @@ mod tests {
                 task: pending_task("t2"),
                 worktree_path: wt2,
                 result_tx: tx2,
+                depth: 0,
             })
             .await
             .unwrap();
@@ -507,6 +626,7 @@ mod tests {
                 task: pending_task("t3"),
                 worktree_path: wt3,
                 result_tx: tx3,
+                depth: 0,
             })
             .await
             .unwrap_err();
@@ -534,6 +654,7 @@ mod tests {
                 task: pending_task("t1"),
                 worktree_path: tmp.path().to_path_buf(),
                 result_tx: tx,
+                depth: 0,
             })
             .await
             .unwrap_err();
@@ -641,6 +762,7 @@ mod tests {
                 task: pending_task("t1"),
                 worktree_path: tmp.path().to_path_buf(),
                 result_tx: tx,
+                depth: 0,
             })
             .await
             .unwrap();
@@ -669,10 +791,200 @@ mod tests {
                 task: pending_task("t1"),
                 worktree_path: tmp.path().to_path_buf(),
                 result_tx: tx,
+                depth: 0,
             })
             .await
             .unwrap();
 
         assert!(rx.await.unwrap().is_err(), "worker failure propagates");
+    }
+
+    /// A runner that decomposes the root task: on a task at depth 0 it writes
+    /// one child line into its worktree, exactly as a worker would.
+    struct SplitsRunner {
+        calls: Arc<AtomicUsize>,
+        seen_depths: Arc<Mutex<Vec<u8>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl SpawnRunner for SplitsRunner {
+        async fn run(&self, spec: &WorkerSpec) -> Result<(), HarnessError> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            self.seen_depths.lock().unwrap().push(spec.depth);
+            if spec.depth == 0 {
+                let dir = spec.worktree.join(".bwoc");
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(
+                    dir.join("subtasks.jsonl"),
+                    "{\"id\":\"child-1\",\"title\":\"do the smaller thing\"}\n",
+                )
+                .unwrap();
+            }
+            Ok(())
+        }
+    }
+
+    fn init_repo(repo: &Path) {
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(repo)
+                .args(args)
+                .output()
+                .expect("git runs");
+            assert!(
+                out.status.success(),
+                "git {args:?} failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        git(&["init", "-q"]);
+        git(&["config", "user.email", "test@example.com"]);
+        git(&["config", "user.name", "test"]);
+        std::fs::write(repo.join("README.md"), "seed\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-qm", "seed"]);
+    }
+
+    /// 3.24 end to end: a worker below `max_depth` writes a subtask file; the
+    /// queue must cut a worktree for it and run it as its own task.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_worker_below_the_depth_limit_hands_work_back() {
+        let repo = TempDir::new().unwrap();
+        init_repo(repo.path());
+        let base = repo.path().join(".bwoc").join("worktrees");
+        let root_worktree = base.join("root");
+        crate::worker::git_worktree_add(repo.path(), &root_worktree).unwrap();
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let depths = Arc::new(Mutex::new(Vec::new()));
+        let cancel = CancellationToken::new();
+        let config = WorkerConfig {
+            repo_root: Some(repo.path().to_path_buf()),
+            worktree_base: Some(base.clone()),
+            max_depth: 1,
+            ..WorkerConfig::default()
+        };
+        let queue = TaskQueue::with_runner(
+            1,
+            cancel.clone(),
+            Arc::new(SplitsRunner {
+                calls: Arc::clone(&calls),
+                seen_depths: Arc::clone(&depths),
+            }),
+            Arc::new(config),
+        );
+
+        let (tx, rx) = oneshot::channel();
+        queue
+            .submit(WorkItem {
+                task: pending_task("root"),
+                worktree_path: root_worktree,
+                result_tx: tx,
+                depth: 0,
+            })
+            .await
+            .unwrap();
+        assert!(rx.await.unwrap().is_ok(), "root task completes");
+
+        // The child is posted back through the queue; give the loop a moment.
+        let child_worktree = base.join("child-1");
+        for _ in 0..100 {
+            if depths.lock().unwrap().last().copied().unwrap_or(0) == 1 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        cancel.cancel();
+        assert!(child_worktree.exists(), "a worktree was cut for the child");
+        assert_eq!(
+            depths.lock().unwrap().as_slice(),
+            &[0, 1],
+            "root ran at depth 0, the handed-back task at depth 1"
+        );
+    }
+
+    /// The bound holds: at `max_depth` a worker is not told to decompose, and a
+    /// subtask file it writes anyway is not drained.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_worker_at_the_limit_hands_nothing_back() {
+        let repo = TempDir::new().unwrap();
+        init_repo(repo.path());
+        let base = repo.path().join(".bwoc").join("worktrees");
+        let root_worktree = base.join("root");
+        crate::worker::git_worktree_add(repo.path(), &root_worktree).unwrap();
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let depths = Arc::new(Mutex::new(Vec::new()));
+        let cancel = CancellationToken::new();
+        let config = WorkerConfig {
+            repo_root: Some(repo.path().to_path_buf()),
+            worktree_base: Some(base.clone()),
+            max_depth: 0,
+            ..WorkerConfig::default()
+        };
+        let queue = TaskQueue::with_runner(
+            1,
+            cancel.clone(),
+            Arc::new(SplitsRunner {
+                calls: Arc::clone(&calls),
+                seen_depths: Arc::clone(&depths),
+            }),
+            Arc::new(config),
+        );
+        let (tx, rx) = oneshot::channel();
+        queue
+            .submit(WorkItem {
+                task: pending_task("root"),
+                worktree_path: root_worktree,
+                result_tx: tx,
+                depth: 0,
+            })
+            .await
+            .unwrap();
+        assert!(rx.await.unwrap().is_ok());
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        cancel.cancel();
+        assert_eq!(depths.lock().unwrap().as_slice(), &[0], "no child ran");
+    }
+
+    #[test]
+    fn parse_subtasks_keeps_valid_lines_and_drops_the_rest() {
+        let body = "{\"id\":\"split-a\",\"title\":\"first half\"}\n\
+                    \n\
+                    {\"id\":\"split-b\"}\n\
+                    not json\n\
+                    {\"id\":\"Bad/Path\",\"title\":\"escape\"}\n\
+                    {\"id\":\"split-c\",\"title\":\"third\"}\n";
+        let got = parse_subtasks(body);
+        assert_eq!(
+            got,
+            vec![
+                ("split-a".to_string(), "first half".to_string()),
+                ("split-c".to_string(), "third".to_string()),
+            ],
+            "valid lines survive, malformed ones are dropped"
+        );
+    }
+
+    #[test]
+    fn task_ids_are_kebab_case_and_bounded() {
+        for ok in ["a", "split-a", "t1", "long-but-fine-id"] {
+            assert!(is_task_id(ok), "{ok} should be accepted");
+        }
+        for bad in [
+            "",
+            "-lead",
+            "trail-",
+            "Upper",
+            "with space",
+            "a/b",
+            "..",
+            &"x".repeat(65),
+        ] {
+            assert!(!is_task_id(bad), "{bad:?} must be rejected");
+        }
     }
 }

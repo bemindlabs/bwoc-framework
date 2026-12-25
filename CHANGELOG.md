@@ -9,8 +9,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Added
 
 - `bwoc skill run <name|dir>` calls a runtime skill once without a model turn: the same isolated child, jail and timeout a turn uses, with the arguments as JSON on stdin or `--args`. `bwoc-harness --skill-run` is the parent half (Phase 8, 3.19).
+- `--lead-depth N` lets a task tree grow: a worker below the limit is told it may write `.bwoc/subtasks.jsonl`, and the queue runs each line as a task of its own — its own worktree, and the skills, model and budget that worker was given. `0` (default) keeps a flat tree (Phase 8, 3.24).
+- A Saṅgha lead's workers inherit its runtime: every `--skill` the lead was given is forwarded to each worker as an absolute path, alongside the model, budgets and vetted mode it already forwarded. Capability now reaches the child, which is the first half of recursive harnessing (Phase 8, 3.23).
 - `bwoc check` validates a skill's `[runtime]` table (`run`, `script`, `input`, `files`, `timeout_secs`, unknown keys rejected) and warns when a skill names operations in `[contract].exposes` but has no runtime — a document, not a tool. The warning becomes a violation in 4.0.0 (ROADMAP Phase 8).
 - `bwoc doctor` reports each active agent's runtime resolution: a harness-driven backend passes when `bwoc-harness` is present, and a vendor-CLI backend warns that the agent runs its own tools, so it has no BWOC runtime, sandbox or skills. A warning today, a violation in 4.0.0 (ROADMAP Phase 8).
+- A Saṅgha lead's workers inherit its runtime: every `--skill` the lead was given is forwarded to each worker as an absolute path, alongside the model, budgets and vetted mode it already forwarded. Capability now reaches the child, which is the first half of recursive harnessing (Phase 8, 3.23).
 
 ## [v2026.12.25-1] — 2026-12-25 — 3.18.1
 

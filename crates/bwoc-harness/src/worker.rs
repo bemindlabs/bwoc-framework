@@ -46,6 +46,16 @@ pub struct WorkerSpec {
     pub cost_per_1m: Option<f64>,
     /// Vetted-model handling forwarded as `--vetted-mode` (only if set).
     pub vetted_mode: Option<String>,
+    /// Runtime skills forwarded as one `--skill <dir>` per entry, so a worker
+    /// runs in the same environment as the lead that spawned it. Absolute
+    /// paths: the worker's cwd is its own worktree, not the lead's.
+    pub skills: Vec<PathBuf>,
+    /// How deep this worker sits in the task tree, and the deepest level the
+    /// tree may reach. A worker below the limit is told it may decompose its
+    /// task into `<worktree>/.bwoc/subtasks.jsonl`, which the queue drains as
+    /// tasks of its own (Phase 8, 3.24).
+    pub depth: u8,
+    pub max_depth: u8,
 }
 
 /// Lead-level configuration shared across spawned workers.
@@ -62,6 +72,16 @@ pub struct WorkerConfig {
     pub cost_per_1m: Option<f64>,
     /// Vetted-model handling propagated to workers as `--vetted-mode`.
     pub vetted_mode: Option<String>,
+    /// Runtime skills propagated to every worker as `--skill <dir>`. A lead's
+    /// workers inherit its runtime — otherwise a skill-capable agent spawns
+    /// workers that cannot use any skill (Phase 8, recursive harnessing).
+    pub skills: Vec<PathBuf>,
+    /// Where child worktrees are cut from, and the deepest level a task tree
+    /// may reach. `max_depth = 0` means a worker never decomposes; a positive
+    /// depth lets a worker hand work back to the queue instead of doing it.
+    pub repo_root: Option<PathBuf>,
+    pub worktree_base: Option<PathBuf>,
+    pub max_depth: u8,
 }
 
 impl Default for WorkerConfig {
@@ -74,6 +94,10 @@ impl Default for WorkerConfig {
             cost_limit: None,
             cost_per_1m: None,
             vetted_mode: None,
+            skills: Vec::new(),
+            repo_root: None,
+            worktree_base: None,
+            max_depth: 0,
         }
     }
 }
@@ -147,13 +171,24 @@ impl SubprocessRunner {
 /// Pure (no process spawn) so the flag-propagation logic is unit-testable:
 /// every scalar lead flag is forwarded only when set, leaving an unset flag at
 /// the worker's own default rather than pinning it to a sentinel.
+/// What a worker is told when it may hand work back: the exact file the queue
+/// reads after the worker exits, and the shape of a line in it.
+pub const SUBTASK_HINT: &str = "\n\nIf this task is too large for one pass, write \
+`.bwoc/subtasks.jsonl` in your worktree — one JSON object per line, \
+{\"id\": \"kebab-case-id\", \"title\": \"what to do\"} — and each line becomes a task of \
+its own. Do not write that file unless you mean it: those tasks run.";
+
 fn build_worker_argv(spec: &WorkerSpec) -> Vec<OsString> {
     // OsString end-to-end so the worktree path is passed verbatim (a lossy
     // `to_string_lossy()` could corrupt a non-UTF8 path and point the worker at
     // the wrong directory). Flag names + scalar values are ASCII.
+    let mut prompt = spec.prompt.clone();
+    if spec.depth < spec.max_depth {
+        prompt.push_str(SUBTASK_HINT);
+    }
     let mut argv: Vec<OsString> = vec![
         "--task".into(),
-        spec.prompt.clone().into(),
+        prompt.into(),
         "--workdir".into(),
         spec.worktree.clone().into_os_string(),
         "--model".into(),
@@ -179,6 +214,10 @@ fn build_worker_argv(spec: &WorkerSpec) -> Vec<OsString> {
     if let Some(mode) = &spec.vetted_mode {
         argv.push("--vetted-mode".into());
         argv.push(mode.clone().into());
+    }
+    for dir in &spec.skills {
+        argv.push("--skill".into());
+        argv.push(dir.clone().into_os_string());
     }
     argv
 }
@@ -304,7 +343,68 @@ mod tests {
             cost_limit: None,
             cost_per_1m: None,
             vetted_mode: None,
+            skills: Vec::new(),
+            depth: 0,
+            max_depth: 0,
         }
+    }
+
+    #[test]
+    fn argv_tells_a_worker_it_may_decompose_only_below_the_limit() {
+        let tmp = TempDir::new().unwrap();
+        let mut s = spec(tmp.path());
+        s.depth = 0;
+        s.max_depth = 2;
+        let argv = build_worker_argv(&s);
+        let task = argv
+            .iter()
+            .position(|a| a.to_str() == Some("--task"))
+            .and_then(|i| argv.get(i + 1))
+            .and_then(|a| a.to_str())
+            .unwrap()
+            .to_string();
+        assert!(task.contains("subtasks.jsonl"), "prompt: {task}");
+
+        // At the limit, the same worker is told nothing: it must finish.
+        s.depth = 2;
+        let argv = build_worker_argv(&s);
+        let task = argv
+            .iter()
+            .position(|a| a.to_str() == Some("--task"))
+            .and_then(|i| argv.get(i + 1))
+            .and_then(|a| a.to_str())
+            .unwrap()
+            .to_string();
+        assert!(!task.contains("subtasks.jsonl"), "prompt: {task}");
+    }
+
+    #[test]
+    fn argv_carries_one_skill_flag_per_skill() {
+        let tmp = TempDir::new().unwrap();
+        let mut s = spec(tmp.path());
+        s.skills = vec![
+            PathBuf::from("/abs/skills/scorer"),
+            PathBuf::from("/abs/skills/other"),
+        ];
+        let argv = build_worker_argv(&s);
+        let skills: Vec<&str> = argv
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| a.to_str() == Some("--skill"))
+            .filter_map(|(i, _)| argv.get(i + 1))
+            .filter_map(|a| a.to_str())
+            .collect();
+        assert_eq!(skills, vec!["/abs/skills/scorer", "/abs/skills/other"]);
+    }
+
+    #[test]
+    fn argv_omits_skill_when_the_lead_has_none() {
+        let tmp = TempDir::new().unwrap();
+        let argv = build_worker_argv(&spec(tmp.path()));
+        assert!(
+            !argv.iter().any(|a| a.to_str() == Some("--skill")),
+            "a lead without skills must not pass --skill: {argv:?}"
+        );
     }
 
     #[tokio::test]
