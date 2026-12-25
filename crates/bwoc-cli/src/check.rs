@@ -1543,9 +1543,11 @@ pub fn audit_skill_manifest(skill_dir: &Path) -> AuditReport {
             .push("[runtime] has wrong type — expected a table".to_string()),
         None => {
             if let Some(n) = exposes_count {
-                report.warnings.push(format!(
+                report.violations.push(format!(
                     "[contract].exposes names {n} operation(s) but there is no [runtime] table — \
-                     the skill is a document, not a tool (Phase 8: a violation from 4.0.0)"
+                     a skill that claims work must be a program. Write the program and declare \
+                     it, or stop claiming the operations (bwoc migrate <workspace> --to 4 writes \
+                     a stub you can replace)"
                 ));
             }
         }
