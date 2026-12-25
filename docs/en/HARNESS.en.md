@@ -262,6 +262,10 @@ The harness prints the line to add. `deepMemoryCmd` also runs with a scrubbed en
 
 `bwoc mcp-session` offers one such session over MCP (stdio) to another agent, in the directory the server was started in. The caller is usually a model, so its prompts are untrusted input and every permission request is denied; no tool approves one.
 
+### Improving an agent from its sessions
+
+`bwoc improve <agent> --fixture <dir>` reads the agent's `session-metrics.jsonl`. With five or more sessions and a §8b threshold crossed, the model drafts an addition to `AGENTS.md`. The fixtures run before and after on a copy of the agent; a draft that makes any of them worse is dropped, and a fixture with no checks is refused. An accepted draft is written to `.bwoc/improve/` with its evidence. `--open-pr` commits it to a new branch and opens a draft PR. The agent is never edited in place and only the prompt is drafted, never the policy.
+
 ---
 
 ## `.bwoc/harness-policy.toml` Schema

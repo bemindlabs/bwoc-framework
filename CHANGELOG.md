@@ -17,6 +17,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - **`bwoc acp`** — an Agent Client Protocol (v1) agent on stdio, so an editor can drive a `bwoc` coding session. Tool permissions are asked in the editor, once per call.
 - **`bwoc mcp-session`** — one coding session in the current directory, offered over MCP (stdio), so another agent can hold a conversation with it. The caller's text is untrusted and every tool permission request is denied (HV3-5, first step).
 - **`bwoc eval --agent <dir>`** — score a fixture as that agent: its `AGENTS.md` joins the system prompt and its policy applies, so an edit to either can be measured before and after.
+- **Run-end retrospective over recorded sessions** — once `session-metrics.jsonl` holds five sessions, the §8b thresholds are also applied to the last twenty, as they are defined.
+- **`bwoc improve <agent> --fixture <dir>`** — from five or more recorded sessions, have the model draft an addition to the agent's `AGENTS.md`, keep it only if no fixture does worse, and write the patch with its evidence. `--open-pr` opens a draft PR; nothing is applied to the agent (HV3-4).
 
 ## [v2026.12.24-0] — 2026-12-24 — 3.17.3
 

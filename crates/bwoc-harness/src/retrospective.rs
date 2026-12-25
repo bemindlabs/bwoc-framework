@@ -23,6 +23,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::telemetry::SessionRecord;
 
+/// Sessions needed before the aggregate view says anything (AGENTS.md §8b).
+pub const MIN_SESSIONS: usize = 5;
+/// How many of the latest sessions the aggregate view covers.
+pub const WINDOW: usize = 20;
+
 /// Thresholds for the §8b post-session triggers.  Defaults mirror
 /// `AGENTS.md §8b`: completion rate and gate-pass rate both 70%.
 #[derive(Debug, Clone)]
@@ -165,6 +170,32 @@ impl Retrospective {
         }
     }
 
+    /// The §8b view it is actually defined over: the last [`WINDOW`] sessions
+    /// of a `session-metrics.jsonl`, once at least [`MIN_SESSIONS`] are
+    /// recorded. `None` before that. Unreadable lines are skipped.
+    pub fn over_sessions(jsonl: &str, thresholds: &RetroThresholds) -> Option<Self> {
+        let records: Vec<SessionRecord> = jsonl
+            .lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect();
+        if records.len() < MIN_SESSIONS {
+            return None;
+        }
+        let recent = &records[records.len().saturating_sub(WINDOW)..];
+        let mut total = recent[recent.len() - 1].clone();
+        let metrics = &mut total.metrics;
+        metrics.tasks_attempted = recent.iter().map(|r| r.metrics.tasks_attempted).sum();
+        metrics.tasks_completed = recent.iter().map(|r| r.metrics.tasks_completed).sum();
+        metrics.gates_passed = recent.iter().map(|r| r.metrics.gates_passed).sum();
+        metrics.gates_failed = recent.iter().map(|r| r.metrics.gates_failed).sum();
+        let mut retro = Self::analyze(&total, thresholds);
+        retro.observations.retain(|o| !o.starts_with("note: "));
+        retro
+            .observations
+            .insert(0, format!("over the last {} sessions", recent.len()));
+        Some(retro)
+    }
+
     /// Whether any §8b trigger fired.
     pub fn has_triggers(&self) -> bool {
         !self.triggers.is_empty()
@@ -204,6 +235,29 @@ mod tests {
             discoveries: Vec::new(),
             harness: None,
         }
+    }
+
+    #[test]
+    fn aggregate_needs_five_sessions_and_sums_them() {
+        let line = |passed, failed| {
+            serde_json::to_string(&record_with(AgentMetrics {
+                gates_passed: passed,
+                gates_failed: failed,
+                ..Default::default()
+            }))
+            .unwrap()
+        };
+        let thresholds = RetroThresholds::default();
+        let four = [line(0, 1), line(0, 1), line(0, 1), line(0, 1)].join("\n");
+        assert!(Retrospective::over_sessions(&four, &thresholds).is_none());
+        // One good last run does not hide four bad ones.
+        let five = format!("{four}\nnot json\n{}", line(1, 0));
+        let retro = Retrospective::over_sessions(&five, &thresholds).unwrap();
+        assert!(retro.render().contains("over the last 5 sessions"));
+        assert!(matches!(
+            retro.triggers[..],
+            [Trigger::LowGatePassRate { .. }]
+        ));
     }
 
     #[test]
