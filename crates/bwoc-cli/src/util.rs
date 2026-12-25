@@ -65,7 +65,7 @@ pub const FRAMEWORK_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// **Ranges must be bounded above.** An open-ended `>=3.0.0` matches 4.0, 9.0
 /// and everything after, so a plugin written against today's contracts would
 /// keep claiming compatibility with majors that break them — which makes
-/// `compat` decorative exactly when it matters. `>=3.0.0, <4.0.0` states what a
+/// `compat` decorative exactly when it matters. `>=3.0.0, <5.0.0` states what a
 /// plugin author can actually vouch for, and re-declaring it at the next major
 /// is the point of the exercise, not a cost of it.
 pub fn check_plugin_compat(compat: &str, framework: &str) -> Result<(), String> {
@@ -202,16 +202,19 @@ mod tests {
 
     #[test]
     fn compat_matches_inside_the_declared_range() {
-        assert!(check_plugin_compat(">=3.0.0, <4.0.0", "3.0.0").is_ok());
-        assert!(check_plugin_compat(">=3.0.0, <4.0.0", "3.7.2").is_ok());
+        assert!(check_plugin_compat(">=3.0.0, <5.0.0", "3.0.0").is_ok());
+        assert!(check_plugin_compat(">=3.0.0, <5.0.0", "3.7.2").is_ok());
         assert!(check_plugin_compat(">=2.7.0", "2.44.2").is_ok());
     }
 
     #[test]
     fn compat_refuses_outside_the_declared_range() {
-        let err = check_plugin_compat(">=3.0.0, <4.0.0", "2.44.2").unwrap_err();
+        let err = check_plugin_compat(">=3.0.0, <5.0.0", "2.44.2").unwrap_err();
         assert!(err.contains("does not match"), "{err}");
-        assert!(check_plugin_compat(">=3.0.0, <4.0.0", "4.0.0").is_err());
+        // Shipped plugins widen to `<5.0.0` for 4.0.0; a range that stops before
+        // it must still be refused.
+        assert!(check_plugin_compat(">=3.0.0, <3.1.0", "4.0.0").is_err());
+        assert!(check_plugin_compat(">=3.0.0, <5.0.0", "4.0.0").is_ok());
     }
 
     #[test]
@@ -234,7 +237,7 @@ mod tests {
     fn unbounded_ranges_are_recognised() {
         assert!(compat_range_is_unbounded(">=3.0.0"));
         assert!(compat_range_is_unbounded(">2.0.0"));
-        assert!(!compat_range_is_unbounded(">=3.0.0, <4.0.0"));
+        assert!(!compat_range_is_unbounded(">=3.0.0, <5.0.0"));
         assert!(!compat_range_is_unbounded("^3.0.0"));
         assert!(!compat_range_is_unbounded("~3.1"));
         assert!(!compat_range_is_unbounded("=3.0.0"));
