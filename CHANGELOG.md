@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- A team chat participant has a kind: `TeamChatMessage.kind` is `agent` (the default, and omitted when written) or `human`, so a log written before this change still parses and a reader can tell a person from an agent. `bwoc team say <team-id> "…" --as <name>` lets a person post; a turn injects their line as `- **<name>** (human): …` (Phase 9, 3.25/3.26).
 - `bwoc skill run <name|dir>` calls a runtime skill once without a model turn: the same isolated child, jail and timeout a turn uses, with the arguments as JSON on stdin or `--args`. `bwoc-harness --skill-run` is the parent half (Phase 8, 3.19).
 - `--lead-depth N` lets a task tree grow: a worker below the limit is told it may write `.bwoc/subtasks.jsonl`, and the queue runs each line as a task of its own — its own worktree, and the skills, model and budget that worker was given. `0` (default) keeps a flat tree (Phase 8, 3.24).
 - A Saṅgha lead's workers inherit its runtime: every `--skill` the lead was given is forwarded to each worker as an absolute path, alongside the model, budgets and vetted mode it already forwarded. Capability now reaches the child, which is the first half of recursive harnessing (Phase 8, 3.23).

@@ -245,6 +245,74 @@ pub fn run_team_create(
     0
 }
 
+/// `bwoc team say <team-id> <text> --as <name>` — a person posts to the team's
+/// shared chat log as a participant of kind `human` (Phase 9, 3.26).
+///
+/// The write is one `O_APPEND` of one small buffer, the same discipline the
+/// harness uses for agents: concurrent lines never interleave mid-record.
+pub fn run_team_say(
+    workspace: Option<PathBuf>,
+    team_id: String,
+    text: String,
+    as_human: String,
+    json: bool,
+) -> i32 {
+    let Some(workspace) = resolve_workspace(workspace) else {
+        eprintln!("bwoc team say: no workspace found; pass --workspace or run `bwoc init`");
+        return 2;
+    };
+    let team_path = team_task_dir(&workspace, &team_id).join("team.toml");
+    if !team_path.is_file() {
+        eprintln!(
+            "bwoc team say: no team `{team_id}` at {}",
+            team_path.display()
+        );
+        return 2;
+    }
+    let message = match bwoc_core::team::TeamChatMessage::from_human(&as_human, &text) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("bwoc team say: {e}");
+            return 2;
+        }
+    };
+    let log = team_chat_jsonl_path(&workspace, &team_id);
+    if let Some(parent) = log.parent() {
+        if let Err(e) = std::fs::create_dir_all(parent) {
+            eprintln!("bwoc team say: cannot create {}: {e}", parent.display());
+            return 1;
+        }
+    }
+    let Ok(mut line) = message.to_line() else {
+        eprintln!("bwoc team say: cannot serialize the message");
+        return 1;
+    };
+    line.push('\n');
+    use std::io::Write;
+    match std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log)
+        .and_then(|mut f| f.write_all(line.as_bytes()))
+    {
+        Ok(()) => {
+            if json {
+                println!(
+                    "{{\"team\":\"{}\",\"from\":\"{}\",\"kind\":\"human\"}}",
+                    team_id, message.from
+                );
+            } else {
+                println!("said as {} → {}", message.from, log.display());
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("bwoc team say: cannot append to {}: {e}", log.display());
+            1
+        }
+    }
+}
+
 pub fn run_team_list(workspace: Option<PathBuf>, json: bool) -> i32 {
     let Some(ws) = resolve_workspace(workspace) else {
         eprintln!("bwoc team list: no workspace found. Pass --workspace or run `bwoc init`.");
