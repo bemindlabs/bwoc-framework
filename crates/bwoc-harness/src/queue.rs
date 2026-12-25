@@ -514,6 +514,7 @@ async fn execute_item(item: &WorkItem, ctx: &RunnerCtx) -> Result<(), HarnessErr
 mod tests {
     use super::*;
     use bwoc_core::team::Task;
+    use std::path::Path;
     use tempfile::TempDir;
     use tokio::sync::oneshot;
 
@@ -796,6 +797,157 @@ mod tests {
             .unwrap();
 
         assert!(rx.await.unwrap().is_err(), "worker failure propagates");
+    }
+
+    /// A runner that decomposes the root task: on a task at depth 0 it writes
+    /// one child line into its worktree, exactly as a worker would.
+    struct SplitsRunner {
+        calls: Arc<AtomicUsize>,
+        seen_depths: Arc<Mutex<Vec<u8>>>,
+    }
+
+    #[async_trait::async_trait]
+    impl SpawnRunner for SplitsRunner {
+        async fn run(&self, spec: &WorkerSpec) -> Result<(), HarnessError> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            self.seen_depths.lock().unwrap().push(spec.depth);
+            if spec.depth == 0 {
+                let dir = spec.worktree.join(".bwoc");
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(
+                    dir.join("subtasks.jsonl"),
+                    "{\"id\":\"child-1\",\"title\":\"do the smaller thing\"}\n",
+                )
+                .unwrap();
+            }
+            Ok(())
+        }
+    }
+
+    fn init_repo(repo: &Path) {
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(repo)
+                .args(args)
+                .output()
+                .expect("git runs");
+            assert!(
+                out.status.success(),
+                "git {args:?} failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        git(&["init", "-q"]);
+        git(&["config", "user.email", "test@example.com"]);
+        git(&["config", "user.name", "test"]);
+        std::fs::write(repo.join("README.md"), "seed\n").unwrap();
+        git(&["add", "."]);
+        git(&["commit", "-qm", "seed"]);
+    }
+
+    /// 3.24 end to end: a worker below `max_depth` writes a subtask file; the
+    /// queue must cut a worktree for it and run it as its own task.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_worker_below_the_depth_limit_hands_work_back() {
+        let repo = TempDir::new().unwrap();
+        init_repo(repo.path());
+        let base = repo.path().join(".bwoc").join("worktrees");
+        let root_worktree = base.join("root");
+        crate::worker::git_worktree_add(repo.path(), &root_worktree).unwrap();
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let depths = Arc::new(Mutex::new(Vec::new()));
+        let cancel = CancellationToken::new();
+        let config = WorkerConfig {
+            repo_root: Some(repo.path().to_path_buf()),
+            worktree_base: Some(base.clone()),
+            max_depth: 1,
+            ..WorkerConfig::default()
+        };
+        let queue = TaskQueue::with_runner(
+            1,
+            cancel.clone(),
+            Arc::new(SplitsRunner {
+                calls: Arc::clone(&calls),
+                seen_depths: Arc::clone(&depths),
+            }),
+            Arc::new(config),
+        );
+
+        let (tx, rx) = oneshot::channel();
+        queue
+            .submit(WorkItem {
+                task: pending_task("root"),
+                worktree_path: root_worktree,
+                result_tx: tx,
+                depth: 0,
+            })
+            .await
+            .unwrap();
+        assert!(rx.await.unwrap().is_ok(), "root task completes");
+
+        // The child is posted back through the queue; give the loop a moment.
+        let child_worktree = base.join("child-1");
+        for _ in 0..100 {
+            if depths.lock().unwrap().last().copied().unwrap_or(0) == 1 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        cancel.cancel();
+        assert!(child_worktree.exists(), "a worktree was cut for the child");
+        assert_eq!(
+            depths.lock().unwrap().as_slice(),
+            &[0, 1],
+            "root ran at depth 0, the handed-back task at depth 1"
+        );
+    }
+
+    /// The bound holds: at `max_depth` a worker is not told to decompose, and a
+    /// subtask file it writes anyway is not drained.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_worker_at_the_limit_hands_nothing_back() {
+        let repo = TempDir::new().unwrap();
+        init_repo(repo.path());
+        let base = repo.path().join(".bwoc").join("worktrees");
+        let root_worktree = base.join("root");
+        crate::worker::git_worktree_add(repo.path(), &root_worktree).unwrap();
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let depths = Arc::new(Mutex::new(Vec::new()));
+        let cancel = CancellationToken::new();
+        let config = WorkerConfig {
+            repo_root: Some(repo.path().to_path_buf()),
+            worktree_base: Some(base.clone()),
+            max_depth: 0,
+            ..WorkerConfig::default()
+        };
+        let queue = TaskQueue::with_runner(
+            1,
+            cancel.clone(),
+            Arc::new(SplitsRunner {
+                calls: Arc::clone(&calls),
+                seen_depths: Arc::clone(&depths),
+            }),
+            Arc::new(config),
+        );
+        let (tx, rx) = oneshot::channel();
+        queue
+            .submit(WorkItem {
+                task: pending_task("root"),
+                worktree_path: root_worktree,
+                result_tx: tx,
+                depth: 0,
+            })
+            .await
+            .unwrap();
+        assert!(rx.await.unwrap().is_ok());
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        cancel.cancel();
+        assert_eq!(depths.lock().unwrap().as_slice(), &[0], "no child ran");
     }
 
     #[test]
