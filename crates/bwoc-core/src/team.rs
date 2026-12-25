@@ -467,14 +467,37 @@ pub fn render_tasks(tasks: &[Task]) -> Result<String, TeamError> {
 /// filesystem with no pub/sub infrastructure. As with `tasks.jsonl`, the file
 /// lock that makes concurrent appends race-safe is the CLI/host layer's
 /// concern; this module owns only the data model.
+/// What kind of participant sent a message (Phase 9, 3.25).
+///
+/// Defaults to `Agent` on read so a `chat.jsonl` written before this field
+/// existed parses unchanged, and is skipped when writing an agent's line so
+/// those logs stay byte-identical to what they were.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SpeakerKind {
+    #[default]
+    Agent,
+    Human,
+}
+
+impl SpeakerKind {
+    pub fn is_agent(&self) -> bool {
+        matches!(self, SpeakerKind::Agent)
+    }
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct TeamChatMessage {
-    /// Agent id that sent the message (the human lead may use a reserved id).
+    /// Participant id: an agent id, or a human's name when `kind` is `human`.
     pub from: String,
     /// The message body.
     pub text: String,
     /// UTC ISO 8601 send stamp.
     pub ts: String,
+    /// Whether a person or an agent said it. Absent in older logs, which
+    /// means `agent`.
+    #[serde(default, skip_serializing_if = "SpeakerKind::is_agent")]
+    pub kind: SpeakerKind,
 }
 
 impl TeamChatMessage {
@@ -483,7 +506,25 @@ impl TeamChatMessage {
             from: from.into(),
             text: text.into(),
             ts: utc_now_iso8601(),
+            kind: SpeakerKind::Agent,
         }
+    }
+
+    /// A message a person wrote. The name is what other participants address,
+    /// so it must be one line and not empty.
+    pub fn from_human(name: impl Into<String>, text: impl Into<String>) -> Result<Self, TeamError> {
+        let name = name.into();
+        if name.trim().is_empty() || name.len() > 64 || name.chars().any(char::is_control) {
+            return Err(TeamError::Serialize(
+                "a human participant's name must be 1..=64 characters on one line".to_string(),
+            ));
+        }
+        Ok(Self {
+            from: name,
+            text: text.into(),
+            ts: utc_now_iso8601(),
+            kind: SpeakerKind::Human,
+        })
     }
 
     /// Serialize as one `chat.jsonl` line (no trailing newline — the caller
@@ -741,6 +782,44 @@ mod tests {
         assert!(!line.contains('\n'), "to_line is a single JSONL line");
         let back: TeamChatMessage = serde_json::from_str(&line).unwrap();
         assert_eq!(back, m);
+    }
+
+    #[test]
+    fn an_agent_line_carries_no_kind_field() {
+        // Older logs stay byte-identical: an agent's kind is the default.
+        let line = TeamChatMessage::new("agent-pi", "hi").to_line().unwrap();
+        assert!(!line.contains("kind"), "{line}");
+    }
+
+    #[test]
+    fn a_line_without_a_kind_reads_as_an_agent() {
+        // Exactly what 9.x wrote before Phase 9 existed.
+        let old = r#"{"from":"agent-pi","text":"hi","ts":"2026-01-01T00:00:00Z"}"#;
+        let m: TeamChatMessage = serde_json::from_str(old).unwrap();
+        assert_eq!(m.kind, SpeakerKind::Agent);
+        assert_eq!(m.from, "agent-pi");
+    }
+
+    #[test]
+    fn a_human_line_roundtrips_and_is_marked() {
+        let m = TeamChatMessage::from_human("Kla", "ship it").unwrap();
+        let line = m.to_line().unwrap();
+        assert!(
+            line.contains("\"kind\":\"human\"") || line.contains("\"kind\": \"human\""),
+            "{line}"
+        );
+        let back: TeamChatMessage = serde_json::from_str(&line).unwrap();
+        assert_eq!(back.kind, SpeakerKind::Human);
+        assert_eq!(back.from, "Kla");
+    }
+
+    #[test]
+    fn a_human_name_must_be_one_line_and_not_empty() {
+        assert!(TeamChatMessage::from_human("", "x").is_err());
+        assert!(TeamChatMessage::from_human("   ", "x").is_err());
+        assert!(TeamChatMessage::from_human("Kla\nspoof", "x").is_err());
+        assert!(TeamChatMessage::from_human("x".repeat(65), "x").is_err());
+        assert!(TeamChatMessage::from_human("Kla", "x").is_ok());
     }
 
     #[test]

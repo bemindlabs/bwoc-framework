@@ -796,7 +796,16 @@ fn inject_peer_messages(
         "## Team conversation (Saṅgha)\n\nMessages from teammates since your last turn:\n",
     );
     for m in &fresh {
-        block.push_str(&format!("\n- **{}**: {}", m.from, m.text));
+        block.push_str(&format!(
+            "\n- **{}**{}: {}",
+            m.from,
+            if m.kind == bwoc_core::team::SpeakerKind::Human {
+                " (human)"
+            } else {
+                ""
+            },
+            m.text
+        ));
     }
     // Phase 5 t1 invariant (role:System ⇔ principal:SelfAgent): teammate text is
     // *external, untrusted* content — it must never wear the System role, whose
