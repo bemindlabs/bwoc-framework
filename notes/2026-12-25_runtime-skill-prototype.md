@@ -42,9 +42,26 @@ The first pass left the tool schema with one short example and no meaning for an
 - Two identical rounds per cell on the small model; the 67% is stable across both.
 - The metric text is worth keeping — it costs six lines and is the part a tool can enforce — but it does not make a 30B model read prose correctly. That reinforces the first-pass decision; it does not change it.
 
+## Third pass — the same metric text, as markdown
+
+The second pass could not say whether the gain came from the metric text or from its living inside the tool. `arms/md-metrics` is `arms/md` plus that same text written as prose — one variable, still no formula.
+
+| Model | Input | md | md + metrics | runtime |
+|---|---|---|---|---|
+| `deepseek-v4.1-flash` (cloud) | prose | 3/5, 80%, 87s | 2/3, 92%, 31s | 3/3, 100%, 12s |
+| `deepseek-v4.1-flash` (cloud) | vectors | 4/5, 93%, 90s | 2/3, 100%, 35s | 5/5, 100%, 60s |
+| `qwen3-coder` 30B (CPU) | prose | 0/2, 25%, 297s | 0/5, one scored run at 25% | 0/2, 38%, 381s |
+| `qwen3-coder` 30B (CPU) | vectors | 0/3, 0%, 322s | 0/2, 0%, 68s | 2/2, 100%, 170s |
+
+- **Large model: the text is the value.** With the metric meanings as prose it reaches the runtime arm's level on prose (92% against 100%, both at 2–3 rounds), so the first pass's "runtime beats md" was mostly md being under-informed, not markdown being the wrong medium.
+- One vectors round in that arm scored every finding right and still failed: it wrote `severity=High` for a 6.5, which is the mechanical label step, not the reading of the finding.
+- **Small model: text is not the value, shape is.** Five md-metrics runs produced one scored attempt; the other four were malformed — the example ids `X1…X4` copied verbatim from the task prompt, and twice no file written at all. Under the same conditions all four runtime runs were well formed. The tool constrains the output shape; a longer document does not.
+- The md-metrics arm is eleven lines longer than md, and the malformed runs are consistent with a 30B model with the task pushed further into a long prompt. Small n: treat the local column as a direction, not a rate.
+
 ## Decisions
 
 - Only the part that must compute or be enforced becomes runtime. Local facts stay as text; general advice should go.
+- Text and the tool do different jobs: text carries what the model must *know*, a tool carries what the model must *get right*. The third pass shows the first claim holds for a large model; for a small one, a tool's value is that it fixes the output's shape even when the reading is still wrong.
 - The `docs/en/SKILLS.en.md` contract is unchanged. This is not shipped and has no remembered trust decision yet.
 
 ## Bugs surfaced, not fixed

@@ -15,6 +15,7 @@ LIMIT = 900
 ARMS: dict[str, list[str]] = {
     "none": [],
     "md": ["--eval-agent", str(HERE / "arms/md")],
+    "md-metrics": ["--eval-agent", str(HERE / "arms/md-metrics")],
     "md-formula": ["--eval-agent", str(HERE / "arms/md-formula")],
     "runtime": ["--skill", str(HERE / "severity-scoring")],
 }
