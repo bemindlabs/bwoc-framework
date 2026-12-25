@@ -66,3 +66,92 @@ fn a_hung_skill_is_killed() {
     assert!(out.contains("timed out after 1s"), "{out}");
     assert!(t.elapsed().as_secs() < 10);
 }
+
+// ---------------------------------------------------------------------------
+// `--skill-run DIR`: one call, no model turn — what `bwoc skill run` drives.
+// ---------------------------------------------------------------------------
+
+fn write_skill_dir(with_runtime: bool) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let skill = dir.path().join("echo-skill");
+    std::fs::create_dir_all(&skill).unwrap();
+    let runtime = if with_runtime {
+        "\n[runtime]\nrun = [\"sh\"]\nscript = \"run.sh\"\ninput = \"in.json\"\nfiles = \"none\"\n"
+    } else {
+        ""
+    };
+    std::fs::write(
+        skill.join("manifest.toml"),
+        format!("[skill]\nname = 'echo-skill'\ndescription = 'echoes its arguments'\n{runtime}"),
+    )
+    .unwrap();
+    // `cat` as the program: the child's stdin is the arguments JSON.
+    std::fs::write(skill.join("run.sh"), "cat\n").unwrap();
+    std::fs::write(skill.join("in.json"), "{\"type\":\"object\"}").unwrap();
+    dir
+}
+
+#[test]
+fn skill_run_runs_one_call_and_prints_its_output() {
+    let dir = write_skill_dir(true);
+    let skill = dir.path().join("echo-skill");
+    let args = r#"{"findings":[{"id":"F1","vector":"AV:N"}]}"#;
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_bwoc-harness"))
+        .args(["--skill-run", skill.to_str().unwrap()])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        use std::io::Write;
+        child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(args.as_bytes())
+            .unwrap();
+    }
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), args);
+}
+
+#[test]
+fn skill_run_takes_arguments_from_the_flag_too() {
+    let dir = write_skill_dir(true);
+    let skill = dir.path().join("echo-skill");
+    let args = r#"{"a":1}"#;
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_bwoc-harness"))
+        .args(["--skill-run", skill.to_str().unwrap(), "--skill-args", args])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), args);
+}
+
+#[test]
+fn skill_run_refuses_a_document() {
+    let dir = write_skill_dir(false);
+    let skill = dir.path().join("echo-skill");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_bwoc-harness"))
+        .args(["--skill-run", skill.to_str().unwrap()])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        !out.status.success(),
+        "a skill without [runtime] must not run"
+    );
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("no [runtime] table"), "stderr: {err}");
+}
