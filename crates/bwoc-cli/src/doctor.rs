@@ -79,6 +79,11 @@ pub fn run(args: DoctorArgs) -> i32 {
                 for r in check_agent_symlinks(&root, args.auto) {
                     results.push(r);
                 }
+                // Runtime resolution per agent (Phase 8, 3.20): which backend
+                // the agent runs, and whether BWOC can drive it with tools.
+                for r in check_agent_runtimes(&root) {
+                    results.push(r);
+                }
                 // Manifest-vs-reality integrity (#323): manifest valid +
                 // substituted, key perms, and referenced models installed.
                 for r in check_agent_manifests(&root) {
@@ -972,6 +977,69 @@ fn check_single_agent(root: &Path, a: &AgentEntry, auto: bool) -> CheckResult {
     }
 }
 
+/// Per-agent **runtime resolution** (Phase 8, 3.20): the backend an agent is
+/// registered with decides whether BWOC can run it at all. A harness-driven
+/// backend needs `bwoc-harness`; a vendor-CLI backend execs a program that runs
+/// its own tools, so the agent has no BWOC runtime, no sandbox and no skills.
+///
+/// WARN, never FAIL, until 4.0.0 — a workspace of vendor-CLI agents is legal
+/// today and the operator decides when to move.
+fn check_agent_runtimes(root: &Path) -> Vec<CheckResult> {
+    check_agent_runtimes_with(root, crate::spawn::Backend::harness_binary().as_deref())
+}
+
+/// Inner form with an injectable harness path so tests do not depend on what is
+/// installed on the host.
+fn check_agent_runtimes_with(root: &Path, harness: Option<&Path>) -> Vec<CheckResult> {
+    use clap::ValueEnum;
+
+    let Ok(registry) = AgentsRegistry::load(root) else {
+        return vec![];
+    };
+    let mut out = Vec::new();
+    for a in registry.agents.iter().filter(|a| a.status == "active") {
+        let name = format!("runtime: {}", a.id);
+        let Ok(backend) = crate::spawn::Backend::from_str(&a.backend, true) else {
+            out.push(CheckResult {
+                name,
+                status: Status::Warn(format!(
+                    "backend `{}` is not a backend this bwoc knows — the agent cannot be run",
+                    a.backend
+                )),
+            });
+            continue;
+        };
+        if backend.cli_name().is_some() {
+            out.push(CheckResult {
+                name,
+                status: Status::Warn(format!(
+                    "backend `{}` is a vendor CLI: it runs its own tools, so the agent has no \
+                     BWOC runtime, sandbox or skills. Phase 8 counts that as an artifact; \
+                     4.0.0 makes it a violation. Point the agent at a harness-driven backend \
+                     (`ollama`, `litellm`, `openai-compatible`, `anthropic`, …) to give it one",
+                    a.backend
+                )),
+            });
+            continue;
+        }
+        out.push(match harness {
+            Some(_) => CheckResult {
+                name,
+                status: Status::Pass,
+            },
+            None => CheckResult {
+                name,
+                status: Status::Warn(format!(
+                    "backend `{}` needs `bwoc-harness`, which was not found next to this bwoc or \
+                     on PATH — install it from the same release to give the agent a runtime",
+                    a.backend
+                )),
+            },
+        });
+    }
+    out
+}
+
 /// Per-agent **manifest-vs-reality** integrity (#323): `config.manifest.json`
 /// must be present, valid JSON, and fully substituted (no `{{placeholder}}`
 /// tokens left from the template). Read-only — never auto-rewritten (the correct
@@ -1567,6 +1635,82 @@ mod tests {
             other => panic!("expected Fail for placeholder, got {other:?}"),
         }
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn runtime_check_warns_for_a_vendor_cli_backend() {
+        // A vendor CLI runs its own tools, so the agent has no BWOC runtime.
+        let base = std::env::temp_dir().join(format!("bwoc-runtime-cli-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        write_registry_with_backends(&base, &[("agent-pan", "claude")]);
+        let results = check_agent_runtimes_with(&base, Some(Path::new("/nonexistent/harness")));
+        assert_eq!(results.len(), 1);
+        match &results[0].status {
+            Status::Warn(m) => {
+                assert!(m.contains("vendor CLI"), "detail: {m}");
+                assert!(m.contains("artifact"), "detail: {m}");
+            }
+            other => panic!("expected Warn for a vendor CLI backend, got {other:?}"),
+        }
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn runtime_check_passes_a_harness_backend_and_warns_without_the_harness() {
+        let base =
+            std::env::temp_dir().join(format!("bwoc-runtime-harness-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        write_registry_with_backends(&base, &[("agent-busaba", "ollama")]);
+
+        let with = check_agent_runtimes_with(&base, Some(Path::new("/nonexistent/harness")));
+        assert_eq!(with.len(), 1);
+        assert!(
+            matches!(with[0].status, Status::Pass),
+            "a harness backend with a harness present must pass, got {:?}",
+            with[0].status
+        );
+
+        let without = check_agent_runtimes_with(&base, None);
+        match &without[0].status {
+            Status::Warn(m) => assert!(m.contains("bwoc-harness"), "detail: {m}"),
+            other => panic!("expected Warn without the harness, got {other:?}"),
+        }
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn runtime_check_warns_for_an_unknown_backend() {
+        let base =
+            std::env::temp_dir().join(format!("bwoc-runtime-unknown-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        write_registry_with_backends(&base, &[("agent-x", "not-a-backend")]);
+        let results = check_agent_runtimes_with(&base, None);
+        match &results[0].status {
+            Status::Warn(m) => assert!(m.contains("not a backend this bwoc knows"), "detail: {m}"),
+            other => panic!("expected Warn for an unknown backend, got {other:?}"),
+        }
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// Minimal workspace + registry holding one active agent per `(id, backend)`.
+    fn write_registry_with_backends(base: &Path, agents: &[(&str, &str)]) {
+        fs::create_dir_all(base.join(".bwoc")).unwrap();
+        fs::write(
+            base.join(".bwoc/workspace.toml"),
+            "[workspace]\nname=\"x\"\nversion=\"0.1.0\"\ncreated=\"x\"\n",
+        )
+        .unwrap();
+        let mut reg = AgentsRegistry::default();
+        for (id, backend) in agents {
+            reg.agents.push(AgentEntry {
+                id: (*id).into(),
+                path: format!("agents/{id}"),
+                backend: (*backend).into(),
+                incarnated: "x".into(),
+                status: "active".into(),
+            });
+        }
+        reg.save(base).unwrap();
     }
 
     #[test]

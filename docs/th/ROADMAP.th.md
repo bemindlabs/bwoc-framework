@@ -304,7 +304,7 @@ Phase ที่ผลิต **3.0** — major release แรกที่เก�
 | `[runtime]` ใน `manifest.toml` ของ skill — `run`, `script`, `input`, `files` (`none` \| `worktree`), `timeout_secs`; loader และ `bwoc skill run`; อ่าน script ครั้งเดียวตอนโหลด รันโดยไม่มี shell ไม่มี network และไม่เห็น worktree เว้นแต่ขอ | 3.19 |
 | `bwoc check` รายงาน skill ที่ `[contract].exposes` ไม่ว่างแต่ไม่มี `[runtime]` (เตือนก่อน) | 3.19 |
 | `docs/{en,th}/SKILLS.*.md` — ตาราง runtime, ขีดจำกัด และกติกาการโหลด ทั้งสองภาษา | 3.19 |
-| agent ต้อง resolve ไปยัง runtime ที่รันได้ คือ backend ที่ประกาศไว้และ harness ขับด้วย tool ได้ — vendor CLI แบบ chat-only ไม่นับ ถ้าไม่มี ถือเป็น **artifact** ไม่ใช่ agent (`bwoc check` เตือน) | 3.20 |
+| agent ต้อง resolve ไปยัง runtime ที่รันได้ คือ backend ที่ลงทะเบียนไว้ต้องเป็นตัวที่ harness ขับด้วย tool ได้ — vendor CLI ไม่นับ เพราะมันรัน tool ของตัวเอง agent จึงไม่มี runtime ของ BWOC `bwoc doctor` รายงานเป็นราย agent; ไม่เพิ่มคีย์ใหม่ใน manifest | 3.20 |
 | `bwoc migrate --to 4` แปลง skill ที่เป็นเอกสารล้วนเป็น `facts` หรือ runtime stub — ไม่ทิ้งเงียบ ๆ | 3.21 |
 | ชนิดเอกสาร `facts` สำหรับสิ่งที่เป็นข้อความ — ตาราง SLA, ขอบเขตงาน, ใครอนุมัติ: เป็นข้อมูล ไม่ใช่ตรรกะ | 3.21 |
 | การโหลด skill ที่มี `[runtime]` ต้องมีการตัดสินใจของผู้ดูแลหนึ่งครั้ง และจำไว้ต่อ skill + content hash | 3.22 |
