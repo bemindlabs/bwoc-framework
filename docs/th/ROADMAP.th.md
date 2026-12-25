@@ -12,7 +12,7 @@ nav_order: 6
 
 ## สถานะปัจจุบัน
 
-**Phase ล่าสุด:** Phase 7 — *อนิจจา (anicca)* (การเปลี่ยนแปลงที่มีเวอร์ชัน และ contract ความเข้ากันได้) — **ถึง DoD แล้ว; 3.0 ปล่อยแล้ว** เป็น `v2026.9.13-0` ตามด้วย 3.1 เป็นต้นมา ภายใต้ contract เดียวกัน (ดู *ส่งมอบนอก Phase 7*) ยังไม่ได้กำหนด phase ถัดไป สิ่งที่ Phase 7 ส่งมอบ: ทุก artifact ที่เฟรมเวิร์กเป็นเจ้าของประกาศ schema ของตัวเอง, `bwoc migrate` พา installation เดินหน้าโดยไม่ทำคอมเมนต์หรือ key ที่ไม่ได้ model ไว้หาย, specification 3.0 ถูก validate จริงไม่ใช่แค่เขียนไว้ และ `[plugin].compat` ถูกบังคับใช้ด้วย range ที่มีขอบบน ตัว contract อยู่ที่ [`COMPATIBILITY.th.md`](COMPATIBILITY.th.md) ก่อนหน้า **Phase 6 — *ปัญญา (paññā)*** (eval ของ harness + เสริมความแข็งแรงข้ามแพลตฟอร์ม) **ถึง DoD แล้ว** (t29–t31 ส่งมอบ; t32 deep-memory sqlite-vec พักไว้เพราะยังเร็วเกินไป ลำดับการรื้อฟื้นบันทึกไว้ใน `reports/retro/t32-deep-memory-design.md`) **Phase 5 — *สังวร (saṃvara)*** (trust-boundary + sandbox hardening) sign off ครบ; Phase 3 *วยะ (vaya)* + Phase 4 fleet-governance ถึง DoD; Phase 1 v2.0 และ Phase 2 ถึง DoD **BWOC 2.0** ปล่อยเป็น `v2026.5.23-2`
+**Phase ล่าสุด:** Phase 8 — *āyatana* (สภาพแวดล้อมคือพื้นของ agent) — **กำหนดแล้ว ยังไม่เริ่ม** เป้าคือ **4.0.0** และจะเลิก supporting agent ที่เป็นเอกสารล้วน ก่อนหน้านี้ Phase 7 — *อนิจจา (anicca)* (การเปลี่ยนแปลงที่มีเวอร์ชัน และ contract ความเข้ากันได้) — **ถึง DoD แล้ว; 3.0 ปล่อยแล้ว** เป็น `v2026.9.13-0` ตามด้วย 3.1 เป็นต้นมา ภายใต้ contract เดียวกัน (ดู *ส่งมอบนอก Phase 7*) สิ่งที่ Phase 7 ส่งมอบ: ทุก artifact ที่เฟรมเวิร์กเป็นเจ้าของประกาศ schema ของตัวเอง, `bwoc migrate` พา installation เดินหน้าโดยไม่ทำคอมเมนต์หรือ key ที่ไม่ได้ model ไว้หาย, specification 3.0 ถูก validate จริงไม่ใช่แค่เขียนไว้ และ `[plugin].compat` ถูกบังคับใช้ด้วย range ที่มีขอบบน ตัว contract อยู่ที่ [`COMPATIBILITY.th.md`](COMPATIBILITY.th.md) ก่อนหน้า **Phase 6 — *ปัญญา (paññā)*** (eval ของ harness + เสริมความแข็งแรงข้ามแพลตฟอร์ม) **ถึง DoD แล้ว** (t29–t31 ส่งมอบ; t32 deep-memory sqlite-vec พักไว้เพราะยังเร็วเกินไป ลำดับการรื้อฟื้นบันทึกไว้ใน `reports/retro/t32-deep-memory-design.md`) **Phase 5 — *สังวร (saṃvara)*** (trust-boundary + sandbox hardening) sign off ครบ; Phase 3 *วยะ (vaya)* + Phase 4 fleet-governance ถึง DoD; Phase 1 v2.0 และ Phase 2 ถึง DoD **BWOC 2.0** ปล่อยเป็น `v2026.5.23-2`
 **Software-Version:** ดู [`VERSION.md`](../../VERSION.md)
 **Document-Version:** ดู [`VERSION.md`](../../VERSION.md)
 
@@ -282,7 +282,41 @@ Phase ที่ผลิต **3.0** — major release แรกที่เก�
 | 3.18.0 | `v2026.12.25-0` | `bwoc acp` และ `bwoc mcp-session`; `bwoc eval --agent` และ `bwoc improve`; `bwoc run` ใช้ `agy` ได้; build แบบ static musl |
 | 3.18.1 | `v2026.12.25-1` | ความปลอดภัย: agent ที่ `baseUrl` ใน manifest ชี้ไปเครื่องอื่นต้องได้รับความไว้ใจจากคุณก่อน |
 
-**ยังไม่ได้กำหนด phase ถัดไป** รายการใน *สิ่งที่ตั้งใจไม่เอาเข้า 3.0* ข้างบนคือผู้สมัครที่รู้อยู่แล้ว การเลือกเป็นการตัดสินใจของผู้ดูแล เอกสารนี้ไม่ตัดสินแทน
+**หลัง 3.0 ยังไม่มีการกำหนด phase ถัดไป** จนถึงการตัดสินใจเมื่อ 2026-12-25 ที่ให้ Phase 8 ด้านล่างนี้
+
+---
+
+## Phase 8 — *āyatana* (สภาพแวดล้อมคือพื้นของ agent)
+
+**Definition of done:** BWOC จะไม่รัน agent ที่เป็นเพียงข้อความอีกต่อไป agent ทุกตัวที่มันให้กำเนิดต้อง resolve ไปยัง runtime ได้ ทุก operation ที่ประกาศใน `[contract].exposes` ต้องรันได้จริง และฟอร์แมตที่อธิบาย agent, skill และการวัดผล ต้องเป็น contract ที่มีเวอร์ชัน ซึ่ง engine อื่นนำไปใช้ได้โดยไม่ต้องแยกฟอร์ก
+
+ข้อสรุปที่ phase นี้บันทึกไว้ (การตัดสินใจของเจ้าของ 2026-12-25): **ความสามารถมาจากสิ่งที่สภาพแวดล้อมจัดหาและบังคับ ไม่ใช่จากคำสั่งที่ยื่นให้โมเดล** หลักฐานคือ `notes/2026-12-25_runtime-skill-prototype.md` ซึ่งจะลงมาพร้อมรายการ 3.19 ข้างล่าง: บนโมเดลเดียวกัน การระบุว่าค่าแต่ละตัวของ CVSS metric หมายถึงอะไร ทำให้คะแนนที่ถูกต้องขึ้นจาก 80% เป็น 100% แม้เป็นเพียงข้อความ ส่วนโมเดล 30B ที่ต้องอ่านคำบรรยายเอง ข้อความนั้นซ่อมให้ไม่ได้เลย มีแต่ tool ที่คำนวณให้ซึ่งเชื่อถือได้
+
+ข้อสรุปนี้มีผลิตภัณฑ์อยู่บนเครื่องนี้แล้ว — Mind (`mind`, MindHub) — phase นี้จึงเป็นการกำหนดขอบเขตพอ ๆ กับการสร้าง:
+
+| เจ้าของ | ถือ | ไม่สร้าง |
+|---|---|---|
+| **BWOC** | ฟอร์แมต (agent, `config.manifest.json`, `manifest.toml` ของ skill, eval fixture), backend adapter, turn-executor และ sandbox ใน Rust, contract ความเข้ากันได้, `bwoc eval` ในฐานะ fixture runner แบบ offline | ตัวตนของผลิตภัณฑ์, marketplace, ความจำของเจ้าของ, หลักฐานระดับงาน, ระบบ consent ที่สอง |
+| **Mind** | environment runtime (`fence`, `consent`, `ledger`, `memory`, `soul`, `a2a`, `fleet`) และหลักฐานระดับงาน (`mind eval`, `mind/evals@2`) | ฟอร์แมต agent, manifest และ skill — Mind นำเข้า agent ของ BWOC อยู่แล้ว (`mind soul import`) |
+
+| รายการ | เป้า |
+|---|---|
+| `[runtime]` ใน `manifest.toml` ของ skill — `run`, `script`, `input`, `files` (`none` \| `worktree`), `timeout_secs`; loader และ `bwoc skill run`; อ่าน script ครั้งเดียวตอนโหลด รันโดยไม่มี shell ไม่มี network และไม่เห็น worktree เว้นแต่ขอ | 3.19 |
+| `bwoc check` รายงาน skill ที่ `[contract].exposes` ไม่ว่างแต่ไม่มี `[runtime]` (เตือนก่อน) | 3.19 |
+| `docs/{en,th}/SKILLS.*.md` — ตาราง runtime, ขีดจำกัด และกติกาการโหลด ทั้งสองภาษา | 3.19 |
+| agent ต้อง resolve ไปยัง runtime ที่รันได้ คือ backend ที่ประกาศไว้และ harness ขับด้วย tool ได้ — vendor CLI แบบ chat-only ไม่นับ ถ้าไม่มี ถือเป็น **artifact** ไม่ใช่ agent (`bwoc check` เตือน) | 3.20 |
+| `bwoc migrate --to 4` แปลง skill ที่เป็นเอกสารล้วนเป็น `facts` หรือ runtime stub — ไม่ทิ้งเงียบ ๆ | 3.21 |
+| ชนิดเอกสาร `facts` สำหรับสิ่งที่เป็นข้อความ — ตาราง SLA, ขอบเขตงาน, ใครอนุมัติ: เป็นข้อมูล ไม่ใช่ตรรกะ | 3.21 |
+| การโหลด skill ที่มี `[runtime]` ต้องมีการตัดสินใจของผู้ดูแลหนึ่งครั้ง และจำไว้ต่อ skill + content hash | 3.22 |
+| `bwoc eval` คงเป็น fixture runner แบบ offline; หลักฐานของ skill ที่ ship คือ run ที่บันทึกไว้ ไม่ใช่ที่เก็บคะแนนใหม่ | 3.22 |
+| 4.0.0: กฎข้างต้นกลายเป็น error, entry point ที่ deprecate ไว้ตั้งแต่ 3.2 ถูกลบ, `VISION.md` และ README ระบุขอบเขต — Non-Goals ยังเขียนว่า BWOC ไม่ใช่ runtime ทั้งที่ `bwoc-harness` เป็น runtime มาสาม release แล้ว | 4.0.0 |
+
+### สิ่งที่ตั้งใจไม่เอาเข้า 4.0
+
+- **ผลิตภัณฑ์ eval ตัวที่สอง** — หลักฐานระดับงานอยู่ที่ `mind eval` ไม่มี ledger ไม่มีฐานคะแนน และไม่มี judge ที่ให้โมเดลตรวจโมเดลใน BWOC
+- **ระบบ trust ชุดที่สอง** — การตัดสินใจข้างบนครอบคลุมเฉพาะการโหลดโค้ดเข้า BWOC ส่วน trust ระหว่าง agent อยู่ที่ daemon ที่บังคับใช้อยู่แล้ว
+- **marketplace, ชั้น identity หรือความจำของบุคคล** — เป็นของ Mind และอยู่นอกขอบเขตนี้
+- **การเปลี่ยนชื่อ BWOC** — *environmental intelligence infrastructure* คือชื่อหมวดที่สองโปรเจกต์ใช้ร่วมกัน ไม่ใช่ชื่อใหม่ของโปรเจกต์นี้
 
 ---
 

@@ -12,7 +12,7 @@ Phase-by-phase plan for BWOC. **Phases** describe implementation milestones; eac
 
 ## Current Status
 
-**Latest phase:** Phase 7 — *anicca* (versioned change & the compatibility contract) — **DoD met; 3.0 shipped** as `v2026.9.13-0`, followed by 3.1 onward inside its contract (see *Shipped beyond Phase 7*). No next phase is defined yet. Phase 7 delivered: every framework-owned artifact declares its schema, `bwoc migrate` moves an installation forward without losing comments or unmodeled keys, specification 3.0 is validated rather than merely written, and `[plugin].compat` is enforced with bounded ranges. The contract itself is in [`COMPATIBILITY.en.md`](COMPATIBILITY.en.md). Prior **Phase 6 — *paññā*** (harness eval & cross-platform hardening) **DoD met** (t29–t31 shipped; t32 deep-memory sqlite-vec parked as premature, resume order recorded in `reports/retro/t32-deep-memory-design.md`). **Phase 5 — *saṃvara*** (trust-boundary & sandbox hardening) fully signed off; Phase 3 *vaya* + Phase 4 fleet-governance DoDs met; Phase 1 v2.0 and Phase 2 met. **BWOC 2.0** released as `v2026.5.23-2`.
+**Latest phase:** Phase 8 — *āyatana* (the environment as the agent's ground) — **defined, not started**; it targets **4.0.0** and breaks the document-only agent. Before it, Phase 7 — *anicca* (versioned change & the compatibility contract) — **DoD met; 3.0 shipped** as `v2026.9.13-0`, followed by 3.1 onward inside its contract (see *Shipped beyond Phase 7*). Phase 7 delivered: every framework-owned artifact declares its schema, `bwoc migrate` moves an installation forward without losing comments or unmodeled keys, specification 3.0 is validated rather than merely written, and `[plugin].compat` is enforced with bounded ranges. The contract itself is in [`COMPATIBILITY.en.md`](COMPATIBILITY.en.md). Prior **Phase 6 — *paññā*** (harness eval & cross-platform hardening) **DoD met** (t29–t31 shipped; t32 deep-memory sqlite-vec parked as premature, resume order recorded in `reports/retro/t32-deep-memory-design.md`). **Phase 5 — *saṃvara*** (trust-boundary & sandbox hardening) fully signed off; Phase 3 *vaya* + Phase 4 fleet-governance DoDs met; Phase 1 v2.0 and Phase 2 met. **BWOC 2.0** released as `v2026.5.23-2`.
 **Software-Version:** see [`VERSION.md`](../../VERSION.md).
 **Document-Version:** see [`VERSION.md`](../../VERSION.md).
 
@@ -286,7 +286,41 @@ Released after 3.0 and inside its compatibility contract — no breaking change,
 | 3.18.0 | `v2026.12.25-0` | `bwoc acp` and `bwoc mcp-session`; `bwoc eval --agent` and `bwoc improve`; `agy` for `bwoc run`; static musl builds |
 | 3.18.1 | `v2026.12.25-1` | Security: an agent whose manifest `baseUrl` points to another machine needs your trust |
 
-**No next phase is defined yet.** The items under *Deliberately not in 3.0* above are the known candidates; choosing among them is a maintainer decision this document does not pre-empt.
+**No next phase was defined** after 3.0; Phase 8 below is that decision, taken 2026-12-25.
+
+---
+
+## Phase 8 — *āyatana* (the environment as the agent's ground)
+
+**Definition of done:** BWOC never runs an agent that is only prose. Every agent it incarnates resolves to a runtime, every operation it claims in `[contract].exposes` can be executed, and the formats that describe an agent, a skill and a measurement are versioned contracts another engine can consume without forking them.
+
+The thesis this phase records (owner decision, 2026-12-25): **a capability comes from what the environment supplies and enforces, not from the instructions a model is handed.** The measurement behind it is `notes/2026-12-25_runtime-skill-prototype.md`, which lands with the 3.19 item below: on the same model, naming what each CVSS metric means moved exact scores from 80% to 100% when it was only text; a 30B model reading prose still could not be repaired by that text at all; only the tool that computed was reliable.
+
+That thesis already has a product on this machine — Mind (`mind`, MindHub) — so the phase is as much a boundary as a build:
+
+| Owner | Holds | Does not build |
+|---|---|---|
+| **BWOC** | the formats (agent, `config.manifest.json`, skill `manifest.toml`, eval fixture), the backend adapters, the Rust turn-executor and sandbox, the compatibility contract, `bwoc eval` as an offline fixture runner | product identity, marketplace, owner memory, job evidence, a second consent system |
+| **Mind** | the environment runtime (`fence`, `consent`, `ledger`, `memory`, `soul`, `a2a`, `fleet`) and the job-level evidence (`mind eval`, `mind/evals@2`) | the agent, manifest and skill formats — Mind already imports BWOC agents (`mind soul import`) |
+
+| Item | Target |
+|---|---|
+| `[runtime]` in the skill manifest — `run`, `script`, `input`, `files` (`none` \| `worktree`), `timeout_secs`; the loader and `bwoc skill run`; the script is read once at load and runs with no shell, no network and no worktree unless asked | 3.19 |
+| `bwoc check` reports a skill whose `[contract].exposes` is non-empty and has no `[runtime]` (warning first) | 3.19 |
+| `docs/{en,th}/SKILLS.*.md` — the runtime table, its limits and the loading rule, in both languages | 3.19 |
+| An agent must resolve to a runnable runtime: a declared backend the harness can drive with tools. A chat-only vendor CLI does not count; without one the agent is an **artifact**, not an agent. `bwoc check` warns | 3.20 |
+| `bwoc migrate --to 4` converts a document-only skill into `facts` or a runtime stub; it never drops one silently | 3.21 |
+| A `facts` kind for what stays text — SLA tables, scopes, who approves: data, not logic | 3.21 |
+| Loading a skill with `[runtime]` needs one explicit operator decision, remembered per skill and content hash | 3.22 |
+| `bwoc eval` stays an offline fixture runner; the evidence for a shipped skill is a recorded run, not a new scoring store | 3.22 |
+| 4.0.0: the rules above become errors, the entry points deprecated in 3.2 are removed, and `VISION.md` plus the README state the boundary — the Non-Goals still describe BWOC as not-a-runtime, three releases after `bwoc-harness` became one | 4.0.0 |
+
+### Deliberately not in 4.0
+
+- **A second eval product** — job evidence stays `mind eval`. No ledger, no scoring database, no model-graded judge in BWOC.
+- **A second trust stack** — the decision above covers loading code into BWOC; trust between agents stays where the daemon already enforces it.
+- **A marketplace, an identity surface, or memory of a person** — Mind's, and out of scope here.
+- **Renaming BWOC** — *environmental intelligence infrastructure* names the category the two projects share, not a new name for this one.
 
 ---
 
