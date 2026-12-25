@@ -72,6 +72,12 @@ struct Args {
     #[arg(long, conflicts_with_all = ["task", "resume", "lead", "chat", "headless"])]
     eval: Option<PathBuf>,
 
+    /// With `--eval`: score the fixture as this agent — its `AGENTS.md` (or
+    /// `CLAUDE.md`) joins the system prompt and its
+    /// `.bwoc/harness-policy.toml`, if any, replaces allow-everything.
+    #[arg(long, requires = "eval")]
+    eval_agent: Option<PathBuf>,
+
     /// Print the model ids `--backend` serves at `--endpoint`, one per line,
     /// and exit — resolved with the same endpoint and key as a chat session
     /// (the TUI's `/models` runs this). A failure goes to stderr, exit 1.
@@ -1088,6 +1094,33 @@ async fn run_eval_mode(
     } else {
         (None, None, true, false)
     };
+    // The agent under test. A broken or missing file is an error, never a
+    // silent fall back to scoring something else.
+    let mut agent_prompt = None;
+    let mut policy = Policy {
+        default_mode: Mode::Allow,
+        tools: std::collections::HashMap::new(),
+        patterns: Vec::new(),
+        ..Default::default()
+    };
+    if let Some(dir) = &args.eval_agent {
+        let text = load_system_prompt(dir).await;
+        if text.trim().is_empty() {
+            return Err(bwoc_harness::error::HarnessError::Other(format!(
+                "--eval-agent: no AGENTS.md or CLAUDE.md in {}",
+                dir.display()
+            )));
+        }
+        agent_prompt = Some(text);
+        if dir.join(".bwoc").join("harness-policy.toml").is_file() {
+            policy = HarnessPolicy::load(dir)
+                .map_err(|e| {
+                    bwoc_harness::error::HarnessError::Other(format!("--eval-agent policy: {e}"))
+                })?
+                .into();
+        }
+    }
+
     let provider = build_provider(
         &args.backend,
         &args.endpoint,
@@ -1109,12 +1142,7 @@ async fn run_eval_mode(
         // Eval runs in an isolated, seeded work dir — a controlled benchmark, not
         // untrusted input — so tools are allowed: a tool-requiring fixture must be
         // able to write files / run gates to be scorable at all.
-        policy: Policy {
-            default_mode: Mode::Allow,
-            tools: std::collections::HashMap::new(),
-            patterns: Vec::new(),
-            ..Default::default()
-        },
+        policy,
         is_tty: false,
         context_limit: 0,
         model_context_limits: std::collections::HashMap::new(),
@@ -1130,6 +1158,7 @@ async fn run_eval_mode(
         provider,
         config,
         &args.backend,
+        agent_prompt.as_deref(),
     )
     .await?;
 

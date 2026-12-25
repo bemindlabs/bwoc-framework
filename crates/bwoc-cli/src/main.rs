@@ -2373,6 +2373,11 @@ struct EvalCliArgs {
     /// Emit the scored result as JSON instead of a human report.
     #[arg(long)]
     json: bool,
+    /// Score the fixture as this agent: its `AGENTS.md` joins the system prompt
+    /// and its `.bwoc/harness-policy.toml` applies. Run it before and after
+    /// editing either to see whether the change helped.
+    #[arg(long)]
+    agent: Option<PathBuf>,
 }
 
 impl From<EvalCliArgs> for eval::EvalArgs {
@@ -2384,6 +2389,7 @@ impl From<EvalCliArgs> for eval::EvalArgs {
             endpoint: a.endpoint,
             workdir: a.workdir,
             json: a.json,
+            agent: a.agent,
         }
     }
 }

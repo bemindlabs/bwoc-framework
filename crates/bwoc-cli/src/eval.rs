@@ -25,6 +25,8 @@ pub struct EvalArgs {
     /// tool-requiring fixture's writes don't litter the cwd.
     pub workdir: Option<PathBuf>,
     pub json: bool,
+    /// Score the fixture as this agent directory (its prompt and policy).
+    pub agent: Option<PathBuf>,
 }
 
 pub fn run(args: EvalArgs) -> i32 {
@@ -74,6 +76,9 @@ pub fn run(args: EvalArgs) -> i32 {
     if let Some(e) = &args.endpoint {
         cmd.arg("--endpoint").arg(e);
     }
+    if let Some(a) = &args.agent {
+        cmd.arg("--eval-agent").arg(a);
+    }
     if args.json {
         cmd.arg("--json");
     }
@@ -105,6 +110,7 @@ mod tests {
                 endpoint: None,
                 workdir: None,
                 json: false,
+                agent: None,
             });
             assert_eq!(code, 2);
         }
