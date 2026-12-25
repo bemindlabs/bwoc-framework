@@ -67,7 +67,7 @@ path `bwoc-harness` แบบ optional เพิ่ม **model-API client แล
 
 - **ไม่ใช่ศาสนา** ไม่ใช่คู่มือทำสมาธิ ไม่ใช่ยานพาหนะของครู, สายธรรม, หรือสำนักใด ๆ
 - **ไม่ใช่ตัวแทนของ DDD, Clean Architecture, หรือ SOLID** BWOC ขยายกรอบเหล่านั้นไปสู่มิติที่กรอบเหล่านั้นไม่ได้ออกแบบมาเพื่อจัดการ
-- **ไม่ใช่ runtime ที่ผูกติด** path `bwoc` เริ่มต้นยังเป็น CLI orchestrator ที่ไม่มี model-API dependency runtime `bwoc-harness` เป็น opt-in ไม่ใช่บังคับ
+- **ไม่ใช่ runtime ที่ผูกติด** ตัว CLI `bwoc` เองไม่ต้องใช้ model API และ session เปล่า ๆ รันได้โดยไม่ต้องมี `bwoc-harness` สิ่งที่ *agent* ต้องมีตั้งแต่ 4.0.0 เป็นต้นไป คือ runtime ที่รันมันได้ — agent ที่รันไม่ได้คือ artifact ไม่ใช่ agent ส่วน runtime ยังเป็น opt-in ต่อเครื่องและต่อโมเดล ไม่ใช่ทางเดียวในการใช้ BWOC
 - **ไม่เอนเอียง vendor** ไม่มี backend, hosting provider, vector store, หรือ tool ใด ได้รับการปฏิบัติเป็นพิเศษในเอกสารหลัก ความเท่าเทียม self-hosted กับ cloud backend คือเป้าหมายการออกแบบ ไม่ใช่สิ่งที่คิดทีหลัง
 - **ไม่ใช่กรอบเพิ่มผลผลิต** BWOC เพิ่มประสิทธิภาพให้กับ agent ที่ *มีหลักการ, ตรวจสอบได้, กู้คืนได้* ไม่ใช่ time-to-first-token ที่เร็วที่สุด
 
