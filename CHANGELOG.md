@@ -21,6 +21,14 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Removed
 
 - **Breaking:** the entry points deprecated in 3.2 and 3.4 are gone — `bwoc notes` / `bwoc retro` / `bwoc research` (use `bwoc doc <new|list|view> <kind>`), `bwoc tasks` (use `bwoc task list --all`), `bwoc memory t2-search` (use `bwoc memory search --tier 2`), and the `bwoc dashboard` TUI (use `bwoc fleet`, or `bwoc chat <agent> --tui --fleet`). They are clap usage errors now, not rewrites; `BWOC_NO_DEPRECATION_WARNINGS` went with them, and `dashboard.rs` no longer ships.
+- `bwoc migrate --to 4`: for every skill that names operations in `[contract].exposes` and has no `[runtime]`, write a `run.py` stub that fails honestly, `input.schema.json`, and a `[runtime]` block — keeping `exposes`, the skill and a backup of the manifest. Dry run with `--dry-run`, idempotent, nothing deleted (Phase 8, 3.21).
+- A Saṅgha lead's workers inherit its runtime: every `--skill` the lead was given is forwarded to each worker as an absolute path, alongside the model, budgets and vetted mode it already forwarded. Capability now reaches the child (Phase 8, 3.23).
+- `bwoc check` validates a skill's `[runtime]` table (`run`, `script`, `input`, `files`, `timeout_secs`, unknown keys rejected) (Phase 8, 3.19).
+- `bwoc doctor` reports each active agent's runtime resolution: a harness-driven backend passes when `bwoc-harness` is present, and a vendor-CLI backend warns that the agent runs its own tools, so it has no BWOC runtime, sandbox or skills (Phase 8, 3.20).
+
+### Changed
+
+- **Breaking:** `bwoc check` now fails a skill that names operations in `[contract].exposes` without a `[runtime]` table — the Phase 8 rule, landed a step before 4.0.0 itself. The five skills shipped with the framework gained a stub program and a `[runtime]` block through `bwoc migrate --to 4`, so the framework's own tree passes; a workspace with prose skills must be migrated the same way (`bwoc migrate <workspace> --to 4 --yes`).
 
 ## [v2026.12.25-1] — 2026-12-25 — 3.18.1
 

@@ -119,7 +119,7 @@ script, schema ของ argument และค่า `[runtime]` ที่เป
 
 `bwoc skill run <name|dir>` เรียก skill หนึ่งครั้งโดยไม่ต้องมี model: โหลด skill แบบเดียวกับที่ turn ทำ และรัน script ใน isolated child ตัวเดียวกัน สิ่งที่พิมพ์ออกมาจึงเป็นสิ่งที่ skill จะทำจริง — script ที่ต้องใช้ network หรือ worktree จะล้มที่นี่เหมือนที่ล้มใน turn argument คือ JSON ทาง stdin หรือใช้ `--args`
 
-skill ที่ประกาศ operation ใน `[contract].exposes` แต่ไม่มี `[runtime]` คือ **เอกสาร** ไม่ใช่ tool `bwoc check` เตือนเรื่องนี้อยู่ และจะกลายเป็น violation ใน 4.0.0 — ดู ROADMAP Phase 8
+skill ที่ประกาศ operation ใน `[contract].exposes` แต่ไม่มี `[runtime]` คือ **เอกสารที่อ้างงาน**: `bwoc check` ถือเป็น **violation** (4.0.0) เขียนโปรแกรมและประกาศมัน หรือเลิกอ้าง operation — `bwoc migrate <workspace> --to 4` จะเขียน stub ให้แก้ต่อ
 
 ---
 
