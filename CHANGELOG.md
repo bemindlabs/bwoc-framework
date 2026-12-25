@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- One visibility rule per team (Phase 9, 3.29): `team.toml` may carry a `[visibility]` table — what a participant sees, whether a `personal` memory may ever reach a turn, and who may lift that — and the safe default needs no file (own + shared; `personal` never). A chat session in a team obeys that team's rule, and `bwoc-deep-memory search --exclude-scope` is the mechanism it uses.
+- Memory keeps its speaker (Phase 9, 3.27): `bwoc memory mine` passes `--speaker`/`--scope` (`team` | `participant` | `personal`) to the configured `deepMemoryCmd`, the bundled `bwoc-deep-memory` stores both columns (migrating an older store in place) and filters on them with `bwoc memory search --by … --scope …`, and a harness run mines as its agent with `team` scope. A backend that does not understand the flags ignores them.
+
 ## [v2026.12.26-4] — 2026-12-26 — 4.3.2
 
 **A trusted directory cannot widen its own permissions** — an edited `harness-policy.toml` can only tighten until you accept it with `bwoc workspace trust`. It also repairs `/settings endpoint`, which 4.3.1 broke in trusted directories.
