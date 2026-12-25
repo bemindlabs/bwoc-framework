@@ -1529,6 +1529,28 @@ pub fn audit_skill_manifest(skill_dir: &Path) -> AuditReport {
             .push("[contract].exposes missing — required field".to_string()),
     }
 
+    // [runtime] (optional) — the executable half of a skill (Phase 8, 3.19).
+    // Shape only: `bwoc-harness --skill` enforces the rest at load time.
+    let exposes_count = contract
+        .and_then(|c| c.get("exposes"))
+        .and_then(|v| v.as_array())
+        .filter(|a| !a.is_empty() && a.iter().all(|v| v.is_str()))
+        .map(|a| a.len());
+    match raw.get("runtime") {
+        Some(toml::Value::Table(rt)) => audit_skill_runtime(rt, skill_dir, &mut report),
+        Some(_) => report
+            .violations
+            .push("[runtime] has wrong type — expected a table".to_string()),
+        None => {
+            if let Some(n) = exposes_count {
+                report.warnings.push(format!(
+                    "[contract].exposes names {n} operation(s) but there is no [runtime] table — \
+                     the skill is a document, not a tool (Phase 8: a violation from 4.0.0)"
+                ));
+            }
+        }
+    }
+
     // [contract].requires (optional) — when present must be array of strings.
     if let Some(req) = contract.and_then(|c| c.get("requires")) {
         match req {
@@ -1599,6 +1621,95 @@ pub fn audit_skill_manifest(skill_dir: &Path) -> AuditReport {
     check_manifest_neutrality_skill(&raw, &mut report);
 
     report
+}
+
+/// Keys `[runtime]` may declare. The loader (`bwoc-harness --skill`) refuses an
+/// unknown key, so the audit refuses it too rather than passing a manifest the
+/// runtime will not load.
+const SKILL_RUNTIME_KEYS: [&str; 5] = ["run", "script", "input", "files", "timeout_secs"];
+/// The loader clamps a timeout to this ceiling; a larger value is a mistake to
+/// surface, not something to silently accept.
+const SKILL_RUNTIME_MAX_TIMEOUT_SECS: i64 = 120;
+
+/// Audit the `[runtime]` table of a skill manifest (Phase 8, 3.19). Static shape
+/// only — whether the script works is `bwoc skill verify`'s question, and the
+/// sandbox is the loader's.
+fn audit_skill_runtime(
+    rt: &toml::map::Map<String, toml::Value>,
+    skill_dir: &Path,
+    report: &mut AuditReport,
+) {
+    for key in rt.keys() {
+        if !SKILL_RUNTIME_KEYS.contains(&key.as_str()) {
+            report.violations.push(format!(
+                "[runtime].{key} is not a known key (expected one of {{{}}})",
+                SKILL_RUNTIME_KEYS.join(", ")
+            ));
+        }
+    }
+
+    match rt.get("run") {
+        Some(toml::Value::Array(arr)) if !arr.is_empty() && arr.iter().all(|v| v.is_str()) => {
+            report.passes.push(format!(
+                "[runtime].run is a non-empty array of strings ({} item(s))",
+                arr.len()
+            ));
+        }
+        _ => report
+            .violations
+            .push("[runtime].run must be a non-empty array of strings".to_string()),
+    }
+
+    // `script` and `input` must be plain files inside the skill directory — the
+    // loader reads them once at load and never resolves a path outside it.
+    for field in ["script", "input"] {
+        match rt.get(field) {
+            Some(toml::Value::String(name)) => {
+                let plain =
+                    Path::new(name).components().count() == 1 && skill_dir.join(name).is_file();
+                if plain {
+                    report.passes.push(format!(
+                        "[runtime].{field} '{name}' is a file in the skill directory"
+                    ));
+                } else {
+                    report.violations.push(format!(
+                        "[runtime].{field} '{name}' must name a file in the skill directory"
+                    ));
+                }
+            }
+            Some(_) => report
+                .violations
+                .push(format!("[runtime].{field} must be a string")),
+            None => report.violations.push(format!(
+                "[runtime].{field} missing — required when [runtime] is present"
+            )),
+        }
+    }
+
+    if let Some(files) = rt.get("files").and_then(|v| v.as_str()) {
+        if matches!(files, "none" | "worktree") {
+            report.passes.push(format!("[runtime].files is '{files}'"));
+        } else {
+            report
+                .violations
+                .push("[runtime].files must be \"none\" or \"worktree\"".to_string());
+        }
+    } else if rt.contains_key("files") {
+        report
+            .violations
+            .push("[runtime].files must be a string \"none\" or \"worktree\"".to_string());
+    }
+
+    if let Some(timeout) = rt.get("timeout_secs") {
+        match timeout.as_integer() {
+            Some(n) if (1..=SKILL_RUNTIME_MAX_TIMEOUT_SECS).contains(&n) => report.passes.push(
+                format!("[runtime].timeout_secs {n} is 1..={SKILL_RUNTIME_MAX_TIMEOUT_SECS}"),
+            ),
+            _ => report.violations.push(format!(
+                "[runtime].timeout_secs must be an integer 1..={SKILL_RUNTIME_MAX_TIMEOUT_SECS}"
+            )),
+        }
+    }
 }
 
 /// True when a shell command contains a `bwoc skill verify` invocation
@@ -5078,6 +5189,126 @@ exposes     = ["document", "sync"]
     }
 
     #[test]
+    fn audit_skill_runtime_manifest_has_no_warning() {
+        // A document arm of the same skill: exposes named, no executable half.
+        let dir = write_skill_manifest(
+            "runtime-ok",
+            "scorer",
+            r#"[skill]
+name        = "scorer"
+version     = "0.1.0"
+description = "Score a finding."
+maturity    = "L1"
+
+[contract]
+exposes     = ["score"]
+
+[runtime]
+run          = ["python3", "-I"]
+script       = "run.py"
+input        = "input.schema.json"
+files        = "none"
+timeout_secs = 10
+"#,
+        );
+        fs::write(dir.join("run.py"), "print(1)").unwrap();
+        fs::write(dir.join("input.schema.json"), "{}").unwrap();
+        let report = audit_skill_manifest(&dir);
+        assert!(
+            report.violations.is_empty(),
+            "a well-formed [runtime] must pass, got: {:?}",
+            report.violations
+        );
+        assert!(
+            !report.warnings.iter().any(|w| w.contains("[runtime]")),
+            "a skill with [runtime] must not warn about it, got: {:?}",
+            report.warnings
+        );
+        assert!(
+            report
+                .passes
+                .iter()
+                .any(|p| p.contains("[runtime].script 'run.py' is a file"))
+        );
+        let _ = fs::remove_dir_all(dir.parent().unwrap().parent().unwrap().parent().unwrap());
+    }
+
+    #[test]
+    fn audit_skill_exposes_without_runtime_warns() {
+        let dir = write_skill_manifest(
+            "runtime-missing",
+            "document-only",
+            r#"[skill]
+name        = "document-only"
+version     = "0.1.0"
+description = "Names an operation it cannot run."
+maturity    = "L1"
+
+[contract]
+exposes     = ["score", "rank"]
+"#,
+        );
+        let report = audit_skill_manifest(&dir);
+        assert!(
+            report.violations.is_empty(),
+            "3.19 warns, it does not fail, got: {:?}",
+            report.violations
+        );
+        assert!(
+            report
+                .warnings
+                .iter()
+                .any(|w| w.contains("no [runtime] table")
+                    && w.contains("2 operation(s)")
+                    && w.contains("4.0.0")),
+            "expected the runtime warning, got: {:?}",
+            report.warnings
+        );
+        let _ = fs::remove_dir_all(dir.parent().unwrap().parent().unwrap().parent().unwrap());
+    }
+
+    #[test]
+    fn audit_skill_runtime_bad_shapes_fail() {
+        let dir = write_skill_manifest(
+            "runtime-bad",
+            "broken",
+            r#"[skill]
+name        = "broken"
+version     = "0.1.0"
+description = "Every [runtime] mistake at once."
+maturity    = "L1"
+
+[contract]
+exposes     = ["score"]
+
+[runtime]
+run          = []
+script       = "../run.py"
+input        = "input.schema.json"
+files        = "everything"
+timeout_secs = 0
+network      = true
+"#,
+        );
+        let report = audit_skill_manifest(&dir);
+        for expected in [
+            "[runtime].network is not a known key",
+            "[runtime].run must be a non-empty array",
+            "[runtime].script '../run.py' must name a file",
+            "[runtime].input 'input.schema.json' must name a file",
+            "[runtime].files must be",
+            "[runtime].timeout_secs must be an integer 1..=120",
+        ] {
+            assert!(
+                report.violations.iter().any(|v| v.contains(expected)),
+                "expected a violation containing {expected:?}, got: {:?}",
+                report.violations
+            );
+        }
+        let _ = fs::remove_dir_all(dir.parent().unwrap().parent().unwrap().parent().unwrap());
+    }
+
+    #[test]
     fn audit_skill_manifest_empty_exposes_fails() {
         let dir = write_skill_manifest(
             "empty-exposes",
@@ -6231,6 +6462,19 @@ token = ""
                 "shipped skill {} must pass bwoc check, got: {:?}",
                 dir.display(),
                 report.violations
+            );
+            // 3.19: every shipped skill is still a document, so each must carry
+            // the warning Phase 8 turns into a violation at 4.0.0.
+            let body = fs::read_to_string(dir.join("manifest.toml")).unwrap_or_default();
+            let warns = report
+                .warnings
+                .iter()
+                .any(|w| w.contains("no [runtime] table"));
+            assert_eq!(
+                warns,
+                !body.contains("[runtime]"),
+                "shipped skill {} must warn exactly when it has no [runtime]",
+                dir.display()
             );
         }
     }

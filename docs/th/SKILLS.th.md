@@ -8,7 +8,7 @@ nav_order: 11
 
 **Framework skill** คือความสามารถที่เฟรมเวิร์กแนะนำให้เป็น baseline ที่ agent สามารถเลือก opt-in ได้ เป็น "standard library" ของพฤติกรรม agent — มี contract ที่ชัดเจน, ทดสอบได้, เป็นกลางต่อทุก backend, ค้นพบได้ผ่าน manifest format เดียวกัน
 
-เอกสารนี้กำหนดรูปแบบ manifest, สัญญาการ invoke, กลไกการค้นพบ, และ verification gates เฟรมเวิร์กมี skill ห้าตัวใต้ [`modules/skills/`](../../modules/skills/README.md); แต่ละตัวเป็นแนวทางแบบ prose ที่ agent เลือก opt-in
+เอกสารนี้กำหนดรูปแบบ manifest, สัญญาการ invoke, กลไกการค้นพบ, และ verification gates เฟรมเวิร์กมี skill ห้าตัวใต้ [`modules/skills/`](../../modules/skills/README.md); แต่ละตัวเป็นแนวทางแบบ prose ที่ agent เลือก opt-in skill ยังประกาศตาราง `[runtime]` แล้วกลายเป็น tool ที่เรียกได้แทนคำแนะนำ — ดู [Runtime skills](#runtime-skills)
 
 > [!abstract] สถานะ: scaffold เริ่มต้น ตาราง manifest ด้านล่างเป็น normative และ audit โดย `bwoc check`; lifecycle init/invoke/teardown และการ resolve ตอน spawn เป็นสเปก ยังไม่ถูกบังคับใช้โดย runtime; ส่วน prose อาจปรับเมื่องาน story BWOC-1..3 ทำให้ contract ละเอียดขึ้น
 
@@ -58,6 +58,13 @@ exposes          = ["document", "sync"]            # บังคับ — oper
 
 [gates]
 verify      = "<shell command>"   # ไม่บังคับ — exit 0 ถ้า skill ทำงานได้; ห้ามเรียก `bwoc skill verify`
+
+[runtime]                          # ไม่บังคับ — ทำให้ skill เป็น tool ที่เรียกได้ (ดู "Runtime skills")
+run          = ["python3", "-I"]   # interpreter; path ของ script จะถูกต่อท้าย
+script       = "run.py"            # โปรแกรม อ่านครั้งเดียวตอนโหลด
+input        = "input.schema.json" # JSON Schema ของ argument ของ tool
+files        = "none"              # หรือ "worktree"
+timeout_secs = 10
 ```
 
 ### อ้างอิงฟิลด์
@@ -72,10 +79,39 @@ verify      = "<shell command>"   # ไม่บังคับ — exit 0 ถ�
 | `[contract]` | `requires_plugins` | ไม่ (default `[]`) | array of strings | **kind** ของ plugin ที่ skill นี้ต้องการให้ enable ใน workspace; ตรวจโดย `bwoc skill verify` (การ resolve ตอน spawn เป็นสเปก ยังไม่ถูกบังคับใช้) (ดู [Skill-on-plugin dependency](#skill-on-plugin-dependency)) |
 | `[contract]` | `exposes` | ใช่ (ไม่ว่าง) | array of strings | operations ที่ skill เปิดให้ผู้เรียก; array ว่างจะไม่ผ่าน `bwoc check` |
 | `[gates]` | `verify` | ไม่ | string (shell command) | คำสั่งที่ `bwoc skill verify <name> --run-gates` รัน; exit 0 ถ้า skill ทำงานได้ในสภาพแวดล้อมนี้ ห้ามเรียก `bwoc skill verify` เอง — recursion guard ปฏิเสธการเรียกซ้อน ดังนั้น `bwoc check` รายงานเป็น violation |
+| `[runtime]` | `run` | มีเงื่อนไข | array of strings (ไม่ว่าง) | interpreter และ flag ของมัน; path ของ script ถูกต่อท้าย บังคับเมื่อมี `[runtime]` |
+| `[runtime]` | `script` | มีเงื่อนไข | string (ชื่อไฟล์ล้วน) | โปรแกรม อ่านครั้งเดียวตอนโหลด ต้องเป็นไฟล์ในไดเรกทอรีของ skill — ห้าม `..` ห้าม absolute path |
+| `[runtime]` | `input` | มีเงื่อนไข | string (ชื่อไฟล์ล้วน) | JSON Schema ของ argument ของ tool อ่านตอนโหลด |
+| `[runtime]` | `files` | ไม่ (default `none`) | enum `none` \| `worktree` | `none` ให้ script ได้ไดเรกทอรีชั่วคราวส่วนตัว; `worktree` ให้เห็น worktree ของ turn |
+| `[runtime]` | `timeout_secs` | ไม่ (default `30`) | integer 1..=120 | ถูก kill พร้อม process group เมื่อเกินเวลานี้ |
+
+คีย์แปลกปลอมใต้ `[runtime]` เป็น violation ทั้งใน `bwoc check` และใน loader — สองฝั่งต้องตรงกัน ไม่งั้น manifest จะผ่าน audit แต่โหลดไม่ได้
 
 ### ข้อจำกัดเรื่องความเป็นกลาง (HARD)
 
 ค่าใน manifest **ต้องไม่** ระบุ vendor, model, หรือ backend CLI เฉพาะ Skill ที่ทำงานเฉพาะกับ backend ใด backend หนึ่งควรอยู่เป็น integration plugin ของ backend นั้น ไม่ใช่ framework skill กฎ **Samānattatā** เดียวกันกับที่ `bwoc check` บังคับใช้กับ `AGENTS.md` อยู่แล้ว
+
+---
+
+## Runtime skills
+
+> [!warning] Prototype, opt-in, ยังไม่ใช่ค่าเริ่มต้น. `bwoc-harness --skill <dir>` เป็น loader เดียว; ไม่มีการ discover และยังไม่มีการจำ trust decision
+
+skill ที่ manifest มีตาราง `[runtime]` จะกลายเป็น tool ที่เรียกได้ชื่อ `skill__<name>` โดยใช้ `description` จาก manifest และ `input` schema เป็นพารามิเตอร์ skill จึงไม่ใช่ข้อความที่ agent อาจอ่าน แต่เป็น operation ที่ runtime เปิดให้
+
+สิ่งที่ loader รับประกัน:
+
+| สิ่งที่รับประกัน | วิธี |
+|---|---|
+| script เปลี่ยนใต้มือ agent ไม่ได้ | อ่านครั้งเดียวตอนโหลด; แก้ไฟล์ระหว่าง session ไม่มีผล |
+| ไม่มี shell ไม่มี network | รัน `run` ตรง ๆ (argv) ด้วย environment ที่ scrub แล้วและ `PATH` ตายตัว |
+| ไม่เห็น worktree เว้นแต่ขอ | `files = "none"` รันในไดเรกทอรีชั่วคราวส่วนตัว |
+| รันมีขอบเขต | `timeout_secs` (clamp ที่ 120) kill ทั้ง process group |
+| ไม่มี tool ที่ไม่ได้ให้ | argument เข้าทาง stdin เป็น JSON; เรียก tool อื่นไม่ได้ |
+
+สิ่งที่ไม่รับประกัน: script ถูกต้องหรือไม่ — นั่นเป็นคำถามของ `bwoc skill verify` และปลอดภัยพอจะโหลดหรือไม่ เป็นของ operator ที่ระบุ `--skill` หนึ่งไดเรกทอรี
+
+skill ที่ประกาศ operation ใน `[contract].exposes` แต่ไม่มี `[runtime]` คือ **เอกสาร** ไม่ใช่ tool `bwoc check` เตือนเรื่องนี้อยู่ และจะกลายเป็น violation ใน 4.0.0 — ดู ROADMAP Phase 8
 
 ---
 
