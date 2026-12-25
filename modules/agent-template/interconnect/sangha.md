@@ -53,6 +53,19 @@ created_at = "2026-05-23T06:47:15Z"
 - **`deps`** is a list of task ids that must be `completed` before a task is claimable. Omitted when empty.
 - **`claimed_by`** is set on claim and kept through completion (audit trail of who did the work).
 
+The team file may also carry a **visibility rule** (Phase 9). Absent is the safe default and needs no file: a participant sees what is theirs and what the team shares, and a `personal` memory never reaches a turn.
+
+```toml
+# .bwoc/teams/<team-id>.toml — optional, and skipped when it is the default
+[visibility]
+see      = ["own", "shared"]   # what a participant sees
+personal = "with-consent"      # never (default) | with-consent
+lift     = "operator"          # who may lift the personal rule
+```
+
+- **`personal` reaches a turn only when the team opted in *and* `lift` is `operator`.** A rule anyone can lift is not a rule, so `lift = "anyone"` is refused by the check that reads it.
+- **A chat session in a team obeys that team's rule**, read from the `team.toml` beside its `chat.jsonl`; a solo session injects no `personal` memory either.
+
 ### Task state machine
 
 ```
