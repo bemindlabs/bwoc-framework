@@ -1014,9 +1014,9 @@ fn check_agent_runtimes_with(root: &Path, harness: Option<&Path>) -> Vec<CheckRe
                 name,
                 status: Status::Warn(format!(
                     "backend `{}` is a vendor CLI: it runs its own tools, so the agent has no \
-                     BWOC runtime, sandbox or skills. Phase 8 counts that as an artifact; \
-                     4.0.0 makes it a violation. Point the agent at a harness-driven backend \
-                     (`ollama`, `litellm`, `openai-compatible`, `anthropic`, …) to give it one",
+                     BWOC runtime, sandbox or skills — Phase 8 counts that as an artifact. \
+                     Point the agent at a harness-driven backend (`ollama`, `litellm`, \
+                     `openai-compatible`, `anthropic`, …) to give it one",
                     a.backend
                 )),
             });
