@@ -36,6 +36,17 @@ pub struct Memory {
     pub ts: i64,
     /// Cosine similarity to the query — `0.0` for non-search reads.
     pub score: f32,
+    /// Who the memory is attributed to (`""` when the write carried none).
+    pub speaker: String,
+    /// How far it may travel: `team` (default), `participant`, `personal`.
+    pub scope: String,
+}
+
+/// What recall may return (Phase 9, 3.27). Empty fields mean "no filter".
+#[derive(Debug, Clone, Default)]
+pub struct Filter {
+    pub by: Option<String>,
+    pub scope: Option<String>,
 }
 
 /// A handle to the SQLite-backed store.
@@ -75,7 +86,9 @@ impl Store {
                 mode        TEXT    NOT NULL,
                 ts          INTEGER NOT NULL,
                 embedding   BLOB    NOT NULL,
-                embed_model TEXT    NOT NULL DEFAULT ''
+                embed_model TEXT    NOT NULL DEFAULT '',
+                speaker     TEXT    NOT NULL DEFAULT '',
+                scope       TEXT    NOT NULL DEFAULT 'team'
             );
             CREATE INDEX IF NOT EXISTS idx_memories_ts ON memories(ts);",
         )?;
@@ -98,6 +111,27 @@ impl Store {
             conn.execute_batch(
                 "ALTER TABLE memories ADD COLUMN embed_model TEXT NOT NULL DEFAULT '';",
             )?;
+        }
+
+        // 3.27: a memory written before attribution existed belongs to no one in
+        // particular and travels as far as the team rule allows.
+        for (column, default) in [("speaker", "''"), ("scope", "'team'")] {
+            let present = {
+                let mut stmt = conn.prepare("PRAGMA table_info(memories)")?;
+                let mut found = false;
+                for c in stmt.query_map([], |r| r.get::<_, String>(1))? {
+                    if c? == column {
+                        found = true;
+                        break;
+                    }
+                }
+                found
+            };
+            if !present {
+                conn.execute_batch(&format!(
+                    "ALTER TABLE memories ADD COLUMN {column} TEXT NOT NULL DEFAULT {default};"
+                ))?;
+            }
         }
 
         // One-time migration: collapse any duplicates a pre-#482 store already
@@ -150,10 +184,37 @@ impl Store {
         embedding: &[f32],
         embed_model: &str,
     ) -> Result<bool, StoreError> {
+        self.insert_attributed(source, text, mode, ts, embedding, embed_model, "", "team")
+    }
+
+    /// [`Store::insert`] with attribution (Phase 9, 3.27). Kept beside the
+    /// 6-argument form so an existing caller keeps compiling unchanged.
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_attributed(
+        &self,
+        source: &str,
+        text: &str,
+        mode: &str,
+        ts: i64,
+        embedding: &[f32],
+        embed_model: &str,
+        speaker: &str,
+        scope: &str,
+    ) -> Result<bool, StoreError> {
         let changed = self.conn.execute(
-            "INSERT OR IGNORE INTO memories (source, text, mode, ts, embedding, embed_model)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            rusqlite::params![source, text, mode, ts, vec_to_blob(embedding), embed_model],
+            "INSERT OR IGNORE INTO memories
+                (source, text, mode, ts, embedding, embed_model, speaker, scope)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            rusqlite::params![
+                source,
+                text,
+                mode,
+                ts,
+                vec_to_blob(embedding),
+                embed_model,
+                speaker,
+                scope
+            ],
         )?;
         Ok(changed > 0)
     }
@@ -168,7 +229,7 @@ impl Store {
     /// The `limit` most recently written memories (ts desc). Used by `wake-up`.
     pub fn recent(&self, limit: usize) -> Result<Vec<Memory>, StoreError> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, source, text, mode, ts FROM memories
+            "SELECT id, source, text, mode, ts, speaker, scope FROM memories
              ORDER BY ts DESC, id DESC LIMIT ?1",
         )?;
         let rows = stmt.query_map([limit as i64], |r| {
@@ -179,6 +240,8 @@ impl Store {
                 mode: r.get(3)?,
                 ts: r.get(4)?,
                 score: 0.0,
+                speaker: r.get(5)?,
+                scope: r.get(6)?,
             })
         })?;
         rows.collect::<Result<_, _>>().map_err(StoreError::from)
@@ -265,8 +328,19 @@ impl Store {
         limit: usize,
         embed_model: &str,
     ) -> Result<Vec<Memory>, StoreError> {
+        self.search_filtered(query_vec, limit, embed_model, None)
+    }
+
+    /// [`Store::search`] with a participant/scope filter (Phase 9, 3.27).
+    pub fn search_filtered(
+        &self,
+        query_vec: &[f32],
+        limit: usize,
+        embed_model: &str,
+        filter: Option<&Filter>,
+    ) -> Result<Vec<Memory>, StoreError> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, source, text, mode, ts, embedding FROM memories
+            "SELECT id, source, text, mode, ts, embedding, speaker, scope FROM memories
              WHERE embed_model = ?1 OR embed_model = ''",
         )?;
         let mut scored: Vec<Memory> = stmt
@@ -281,12 +355,22 @@ impl Store {
                     mode: r.get(3)?,
                     ts: r.get(4)?,
                     score,
+                    speaker: r.get(6)?,
+                    scope: r.get(7)?,
                 })
             })?
             .collect::<Result<_, _>>()?;
 
         // NaN (dimension mismatch / zero vector) sinks to the bottom.
         scored.retain(|m| !m.score.is_nan());
+        if let Some(f) = filter {
+            if let Some(by) = &f.by {
+                scored.retain(|m| &m.speaker == by);
+            }
+            if let Some(scope) = &f.scope {
+                scored.retain(|m| &m.scope == scope);
+            }
+        }
         scored.sort_by(|a, b| b.score.total_cmp(&a.score));
         scored.truncate(limit);
         Ok(scored)

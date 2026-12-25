@@ -16,6 +16,14 @@
 //! <cmd> mine <path> --mode <m>  — persist session learnings at session end
 //! ```
 //!
+//! Since 3.27 (Phase 9) both verbs may carry attribution, and a backend that
+//! does not understand it simply ignores the extra flags:
+//!
+//! ```text
+//! <cmd> mine <path> --mode <m> --speaker <id> --scope team|participant|personal
+//! <cmd> search "<query>" --by <id> --scope <scope>
+//! ```
+//!
 //! ## Testability seam
 //!
 //! [`ShellDeepMemory`] accepts an injectable `runner` — a `fn(&str, &[&str])
@@ -41,10 +49,95 @@ pub trait DeepMemory {
     /// tool-defined string (e.g. `"convos"`). Returns `Ok(())` on success.
     fn mine(&self, path: &Path, mode: &str) -> Result<(), DeepMemoryError>;
 
+    /// [`DeepMemory::mine`] with attribution (Phase 9, 3.27). Backends that
+    /// cannot record who spoke fall back to the unattributed write, so adding
+    /// attribution never breaks an existing `deepMemoryCmd`.
+    fn mine_with(
+        &self,
+        path: &Path,
+        mode: &str,
+        attribution: Option<&Attribution>,
+    ) -> Result<(), DeepMemoryError> {
+        let _ = attribution;
+        self.mine(path, mode)
+    }
+
+    /// [`DeepMemory::search`] with a filter. A backend that cannot filter
+    /// returns the unfiltered answer rather than nothing: recall that hides
+    /// memories is worse than recall that offers too many.
+    fn search_with(
+        &self,
+        query: &str,
+        filter: Option<&MemoryFilter>,
+    ) -> Result<String, DeepMemoryError> {
+        let _ = filter;
+        self.search(query)
+    }
+
     /// Whether this backend is actually configured (i.e. not the disabled
     /// no-op). Callers use this to decide whether to surface "Tier 2 not
     /// configured" messages.
     fn status(&self) -> DeepMemoryStatus;
+}
+
+/// How far a memory may travel (Phase 9, 3.27).
+///
+/// `team` is the default: what an agent learns in a team's service is shared
+/// with that team. `participant` belongs to one participant; `personal` is a
+/// person's own note and is served only with their per-instance approval.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MemoryScope {
+    Team,
+    Participant,
+    Personal,
+}
+
+impl MemoryScope {
+    /// The string a backend sees on the command line.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            MemoryScope::Team => "team",
+            MemoryScope::Participant => "participant",
+            MemoryScope::Personal => "personal",
+        }
+    }
+
+    /// Parse the operator-facing spelling; `None` for anything else.
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "team" => Some(MemoryScope::Team),
+            "participant" => Some(MemoryScope::Participant),
+            "personal" => Some(MemoryScope::Personal),
+            _ => None,
+        }
+    }
+}
+
+/// Who a memory write belongs to, carried to the backend as two flags.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Attribution {
+    /// The participant that said or decided the thing being remembered.
+    pub speaker: String,
+    pub scope: MemoryScope,
+}
+
+impl Attribution {
+    pub fn new(speaker: impl Into<String>, scope: MemoryScope) -> Self {
+        Self {
+            speaker: speaker.into(),
+            scope,
+        }
+    }
+}
+
+/// What recall may return.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MemoryFilter {
+    /// Only memories attributed to this participant.
+    pub by: Option<String>,
+    /// Only memories in this scope.
+    pub scope: Option<MemoryScope>,
 }
 
 /// Outcome of [`DeepMemory::status`].
@@ -187,9 +280,44 @@ impl DeepMemory for ShellDeepMemory {
     }
 
     fn mine(&self, path: &Path, mode: &str) -> Result<(), DeepMemoryError> {
+        self.mine_with(path, mode, None)
+    }
+
+    fn mine_with(
+        &self,
+        path: &Path,
+        mode: &str,
+        attribution: Option<&Attribution>,
+    ) -> Result<(), DeepMemoryError> {
         let path_str = path.to_string_lossy();
-        self.invoke(&["mine", &path_str, "--mode", mode])?;
+        let mut args = vec!["mine", path_str.as_ref(), "--mode", mode];
+        if let Some(a) = attribution {
+            args.push("--speaker");
+            args.push(&a.speaker);
+            args.push("--scope");
+            args.push(a.scope.as_str());
+        }
+        self.invoke(&args)?;
         Ok(())
+    }
+
+    fn search_with(
+        &self,
+        query: &str,
+        filter: Option<&MemoryFilter>,
+    ) -> Result<String, DeepMemoryError> {
+        let mut args = vec!["search", query];
+        if let Some(f) = filter {
+            if let Some(by) = &f.by {
+                args.push("--by");
+                args.push(by);
+            }
+            if let Some(scope) = f.scope {
+                args.push("--scope");
+                args.push(scope.as_str());
+            }
+        }
+        self.invoke(&args)
     }
 
     fn status(&self) -> DeepMemoryStatus {
@@ -289,6 +417,72 @@ mod tests {
                 cmd: "my-mem-tool".into()
             }
         );
+    }
+
+    // --- attribution flags (Phase 9, 3.27) -----------------------------------
+
+    #[test]
+    fn shell_mine_carries_attribution_and_search_carries_the_filter() {
+        let b = ShellDeepMemory::with_runner("mem-tool", recording_runner);
+        b.mine_with(
+            std::path::Path::new("/w"),
+            "convos",
+            Some(&Attribution::new("Kla", MemoryScope::Personal)),
+        )
+        .unwrap();
+        b.search_with(
+            "what did we decide",
+            Some(&MemoryFilter {
+                by: Some("Kla".into()),
+                scope: Some(MemoryScope::Participant),
+            }),
+        )
+        .unwrap();
+        let calls = drain_log();
+        assert_eq!(
+            calls[0].1,
+            vec![
+                "mine",
+                "/w",
+                "--mode",
+                "convos",
+                "--speaker",
+                "Kla",
+                "--scope",
+                "personal"
+            ]
+        );
+        assert_eq!(
+            calls[1].1,
+            vec![
+                "search",
+                "what did we decide",
+                "--by",
+                "Kla",
+                "--scope",
+                "participant"
+            ]
+        );
+    }
+
+    #[test]
+    fn an_unattributed_mine_keeps_the_old_argv() {
+        let b = ShellDeepMemory::with_runner("mem-tool", recording_runner);
+        b.mine(std::path::Path::new("/w"), "convos").unwrap();
+        assert_eq!(drain_log()[0].1, vec!["mine", "/w", "--mode", "convos"]);
+    }
+
+    #[test]
+    fn scopes_parse_and_render_canonically() {
+        for (text, scope) in [
+            ("team", MemoryScope::Team),
+            ("Participant", MemoryScope::Participant),
+            ("  personal ", MemoryScope::Personal),
+        ] {
+            assert_eq!(MemoryScope::parse(text), Some(scope));
+            assert_eq!(MemoryScope::parse(scope.as_str()), Some(scope));
+        }
+        assert_eq!(MemoryScope::parse("everyone"), None);
     }
 
     // --- DisabledDeepMemory --------------------------------------------------
