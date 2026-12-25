@@ -375,6 +375,29 @@ fn resolve_live(merged: &RuntimeLayer, home: Option<&Path>) -> Resolution {
     resolve(merged, &probes)
 }
 
+/// The harness settings for a session rooted at `cwd`, resolved exactly as
+/// bare `bwoc` does there. Vendor CLIs are refused: they are not the harness.
+pub(crate) fn resolve_for(cwd: &Path) -> Result<Resolved, String> {
+    let home = crate::user_home::bwoc_home().ok();
+    let getenv = |k: &str| std::env::var(k).ok();
+    let user_config = home.as_ref().map(|h| h.join("config.toml"));
+    let layers = gather_layers(
+        RuntimeLayer::default(),
+        &getenv,
+        cwd,
+        user_config.as_deref(),
+    )
+    .map_err(|e| e.to_string())?;
+    match resolve_live(&merge(&layers), home.as_deref()) {
+        Resolution::Ready(r) => Ok(r),
+        Resolution::Vendor(_) => {
+            Err("the configured backend is a vendor CLI; ACP needs a bwoc-harness backend".into())
+        }
+        Resolution::NoProvider => Err(no_provider_help(&vendor_clis_on_path())),
+        Resolution::Invalid(msg) => Err(msg),
+    }
+}
+
 /// `/settings` rows: the resolved values, the config files behind them, and
 /// the precedence that decides between them.
 fn settings_rows(r: &Resolved, cwd: &Path, user_config: Option<&Path>) -> Vec<(String, String)> {

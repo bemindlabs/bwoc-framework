@@ -256,6 +256,10 @@ working directory อาจเป็น repository ที่คนอื่น�
 
 harness จะพิมพ์บรรทัดที่ต้องเพิ่มให้ `deepMemoryCmd` ยังรันด้วย environment ที่ถูก scrub โดยในกลุ่ม `BWOC_*` จะได้รับ `BWOC_HOME`, `BWOC_DEEP_MEMORY_DB` และ `BWOC_EMBED_URL` / `_MODEL` / `_API_KEY`
 
+### ใช้จาก editor ผ่าน ACP
+
+`bwoc acp` พูด [Agent Client Protocol](https://agentclientprotocol.com) (v1) ผ่าน stdio ให้ editor ที่รองรับ ACP เรียกคำสั่งนี้ได้เลย คำสั่งเลือก backend และ model แบบเดียวกับ `bwoc` เปล่า ๆ และรัน `bwoc-harness --chat` หนึ่งตัวต่อ session ดังนั้น guardrail และสิทธิ์จึงเหมือนเดิม การขอสิทธิ์จะถามใน editor ครั้งต่อครั้ง และไม่มีโหมด bypass prompt ที่แนบหรือลิงก์ resource ถือเป็น input ที่ไม่น่าเชื่อถือ คำสั่งไม่รับ MCP server จาก client, directory เพิ่มเติม และรูปภาพ และไม่เปิด session ที่ `/`, home directory หรือ bwoc home ยังไม่รองรับการโหลด session เดิม และ backend ที่เป็น vendor CLI
+
 ---
 
 ## Schema ของ `.bwoc/harness-policy.toml`
