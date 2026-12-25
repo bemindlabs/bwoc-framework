@@ -65,7 +65,7 @@ This is a deliberate expansion from "pure orchestrator" to "orchestrator + optio
 
 - **Not a religion.** Not a meditation guide. Not a vehicle for any teacher, lineage, or tradition.
 - **Not a replacement for DDD, Clean Architecture, or SOLID.** BWOC extends those frameworks into dimensions they were never designed to address.
-- **Not a locked-in runtime.** The default `bwoc` path is still a CLI orchestrator with no model-API dependency. The `bwoc-harness` runtime is opt-in, not mandatory.
+- **Not a locked-in runtime.** The `bwoc` CLI itself needs no model API, and a bare session runs without `bwoc-harness`. What an *agent* needs, from 4.0.0 on, is a runtime it can be run by: an agent that cannot be run is an artifact, not an agent. The runtime stays opt-in per machine and per model, never the only way to use BWOC.
 - **Not vendor-aligned.** No backend, hosting provider, vector store, or tool gets preferential treatment in the core documents. Self-hosted parity with cloud backends is a design goal, not an afterthought.
 - **Not a productivity framework.** BWOC optimizes for *principled, auditable, recoverable* agents — not for the fastest possible time-to-first-token.
 
