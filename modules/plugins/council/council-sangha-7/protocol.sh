@@ -220,6 +220,7 @@ cmd_propose() {
   options_json="$(sj options)"; team="$(sj team)"; effect="$(sj effect)"
   stdin_participants="$(sj participants)"; participants_csv=""
   local -a evidence_kv=()
+  local -a grounds=()
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -231,7 +232,8 @@ cmd_propose() {
       --participants) participants_csv="${2:-}"; shift 2 || die "propose: --participants needs a value" 2 ;;
       --effect)       effect="${2:-}"; shift 2 || die "propose: --effect needs a value" 2 ;;
       --evidence)     evidence_kv+=("${2:-}"); shift 2 || die "propose: --evidence needs a value" 2 ;;
-      *) die "propose: unknown flag '$1' (expected --decision-id|--template|--question|--options|--team|--participants|--effect|--evidence)" 2 ;;
+      --ground)       grounds+=("${2:-}"); shift 2 || die "propose: --ground needs a value" 2 ;;
+      *) die "propose: unknown flag '$1' (expected --decision-id|--template|--question|--options|--team|--participants|--effect|--evidence|--ground)" 2 ;;
     esac
   done
 
@@ -272,6 +274,27 @@ cmd_propose() {
     evidence_json="$(build_evidence "${evidence_kv[@]}")"
   fi
 
+  # Grounds (3.28): the words a decision rests on, as (file, index) pairs. A
+  # quote cannot be checked; a path and a line can.
+  local grounds_json="[]"
+  if [[ ${#grounds[@]} -gt 0 ]]; then
+    local ref p path_part idx
+    for ref in "${grounds[@]}"; do
+      [[ -n "$ref" ]] || die "propose: --ground needs a non-empty value" 2
+      path_part="$ref"; idx=""
+      if [[ "$ref" =~ ^(.+):([0-9]+)$ ]]; then
+        path_part="${BASH_REMATCH[1]}"; idx="${BASH_REMATCH[2]}"
+      fi
+      case "$path_part" in
+        /*) die "propose: --ground '$ref' must be a path inside the workspace, not absolute" 2 ;;
+        *..*) die "propose: --ground '$ref' must not contain '..'" 2 ;;
+      esac
+      grounds_json="$(printf '%s' "$grounds_json" | jq \
+        --arg p "$path_part" --arg i "$idx" \
+        '. + [ ({ path: $p } + (if $i=="" then {} else { index: ($i|tonumber) } end)) ]')"
+    done
+  fi
+
   local path; path="$(record_path "$id")"
   [[ -e "$path" ]] && die "propose: decision '$id' already exists ($path) — participants/options are fixed at propose time; choose a new id" 2
 
@@ -279,6 +302,7 @@ cmd_propose() {
   rec="$(jq -n \
     --arg id "$id" --arg q "$question" --arg eff "$effect" --arg opened "$opened" \
     --argjson opts "$options_json" --argjson parts "$participants_json" --argjson ev "$evidence_json" \
+    --argjson gr "$grounds_json" \
     '{
       decision_id: $id,
       status:      "proposed",
@@ -289,7 +313,8 @@ cmd_propose() {
       rounds:      [],
       votes:       [],
       opened_at:   $opened
-    } + (if ($ev|length) > 0 then { evidence_links: $ev } else {} end)')"
+    } + (if ($ev|length) > 0 then { evidence_links: $ev } else {} end)
+      + (if ($gr|length) > 0 then { grounds: $gr } else {} end)')"
 
   printf '%s\n' "$rec" | write_record "$id"
   printf '%s\n' "$rec"
@@ -343,9 +368,9 @@ cmd_discuss() {
 
 cmd_vote() {
   require_jq
-  local id participant option abstain rationale
+  local id participant option abstain rationale kind
   id="$(sj decision_id)"; participant="$(sj participant)"; option="$(sj option)"
-  rationale="$(sj rationale)"; abstain="$(sj abstain)"
+  rationale="$(sj rationale)"; abstain="$(sj abstain)"; kind="agent"
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -354,12 +379,14 @@ cmd_vote() {
       --option)      option="${2:-}"; shift 2 || die "vote: --option needs a value" 2 ;;
       --abstain)     abstain="true"; shift ;;
       --rationale)   rationale="${2:-}"; shift 2 || die "vote: --rationale needs a value" 2 ;;
-      *) die "vote: unknown flag '$1' (expected --decision-id|--participant|--option|--abstain|--rationale)" 2 ;;
+      --kind)        kind="${2:-}"; shift 2 || die "vote: --kind needs a value" 2 ;;
+      *) die "vote: unknown flag '$1' (expected --decision-id|--participant|--option|--abstain|--rationale|--kind)" 2 ;;
     esac
   done
 
   [[ -n "$id" ]]          || die "vote: --decision-id is required" 2
   [[ -n "$participant" ]] || die "vote: --participant is required" 2
+  case "$kind" in agent|human) ;; *) die "vote: --kind must be agent|human, got '$kind'" 2 ;; esac
 
   local rec; rec="$(load_record "$id")"
   local st; st="$(printf '%s' "$rec" | jq -r .status)"
@@ -376,10 +403,10 @@ cmd_vote() {
   fi
 
   rec="$(printf '%s' "$rec" | jq \
-    --arg p "$participant" --arg o "$option" --arg ab "$abstain" --arg r "$rationale" '
+    --arg p "$participant" --arg o "$option" --arg ab "$abstain" --arg r "$rationale" --arg k "$kind" '
     .status = (if (.status=="proposed" or .status=="discussing") then "voting" else .status end)
     | .votes += [
-        ( { participant: $p, abstain: ($ab=="true") }
+        ( { participant: $p, abstain: ($ab=="true"), kind: $k }
           + (if $ab=="true" then {} else { option: $o } end)
           + (if ($r|length) > 0 then { rationale: $r } else {} end) )
       ]')"
@@ -390,11 +417,12 @@ cmd_vote() {
 
 cmd_resolve() {
   require_jq
-  local id; id="$(sj decision_id)"
+  local id no_grounds; id="$(sj decision_id)"; no_grounds="false"
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --decision-id) id="${2:-}"; shift 2 || die "resolve: --decision-id needs a value" 2 ;;
-      *) die "resolve: unknown flag '$1' (expected --decision-id)" 2 ;;
+      --no-grounds)  no_grounds="true"; shift ;;
+      *) die "resolve: unknown flag '$1' (expected --decision-id|--no-grounds)" 2 ;;
     esac
   done
   [[ -n "$id" ]] || die "resolve: --decision-id is required" 2
@@ -402,6 +430,14 @@ cmd_resolve() {
   local rec; rec="$(load_record "$id")"
   local st; st="$(printf '%s' "$rec" | jq -r .status)"
   case "$st" in resolved|abandoned) die "resolve: decision '$id' is already $st" 2 ;; esac
+
+  # 3.28: a decision that rests on nothing is refused unless the operator says
+  # it was made outside a conversation — and then the record says so.
+  local grounds_n; grounds_n="$(printf '%s' "$rec" | jq -r '(.grounds // []) | length')"
+  if [[ "$grounds_n" -eq 0 ]]; then
+    [[ "$no_grounds" == "true" ]] || die "resolve: decision '$id' rests on nothing — propose it again with --ground <path[:line]> (the messages or documents it was made from), or pass --no-grounds to record a decision made outside a conversation" 2
+    rec="$(printf '%s' "$rec" | jq '. + { grounds_waived: true }')"
+  fi
 
   local quorum_raw; quorum_raw="$(manifest_field quorum)"
   [[ -n "$quorum_raw" ]] || die "resolve: manifest has no [council].quorum ($MANIFEST)" 1
