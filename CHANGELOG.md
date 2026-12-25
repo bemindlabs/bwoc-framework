@@ -6,12 +6,23 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [v2026.12.26-0] — 2026-12-26 — 4.1.0
+
+**A memory knows who spoke, and a decision knows what it rests on** — Phase 9's first three items, plus the release after 4.0.0 that makes them usable.
+
 ### Added
 
-- Memory keeps its speaker (Phase 9, 3.27): `bwoc memory mine` passes `--speaker`/`--scope` (`team` | `participant` | `personal`) to the configured `deepMemoryCmd`, the bundled `bwoc-deep-memory` stores both columns (migrating an older store in place) and filters on them with `bwoc memory search --by … --scope …`, and a harness run mines as its agent with `team` scope. A backend that does not understand the flags ignores them.
+- **A memory keeps its speaker** (3.27). `bwoc memory mine` passes `--speaker`/`--scope` (`team` | `participant` | `personal`) to the configured `deepMemoryCmd`; the bundled `bwoc-deep-memory` stores both columns (migrating an older store in place on open) and filters on them with `bwoc memory search --by … --scope …`; a harness run mines its transcript as the agent, with `team` scope. A backend that does not understand the flags ignores them, because the new trait methods default to the old call.
+- **A decision names the words it rests on** (3.28). `council propose --ground <path[:line]>` (repeatable) records `grounds` as `(path, index)` pairs, rejecting a path outside the workspace; `resolve` refuses a decision with no grounds unless `--no-grounds`, which records `grounds_waived: true`; and a vote carries `kind` (`agent` | `human`) so a reader can tell a person from an agent.
+- A person joins a team chat as a participant of kind `human`, and the harness marks their line as such (shipped in 4.0.0's train; recorded here for the Phase 9 record).
+
 ### Fixed
 
 - `bwoc doctor` no longer says a vendor-CLI agent will "be a violation in 4.0.0": 4.0.0 shipped and the runtime rule applies to skills, so the agent-backend warning says what it is — an agent with no BWOC runtime.
+
+### Changed
+
+- The Council Decision Schema in `PLUGINS` documents `grounds`, `grounds_waived` and a vote's `kind`.
 
 ## [v2026.12.25-2] — 2026-12-25 — 4.0.0
 

@@ -2,12 +2,12 @@
 
 > **Auto-maintained header.** The hook `.claude/hooks/auto-version.sh` bumps the patch number and stamps `Last-Updated` on Claude Code edits **made on the `main` branch only** — ordinary feature branches leave these shared lines alone (so concurrent PRs never collide on the version); release and version-bump PRs are the ones that edit them. The dev-checkpoint version advances on integration to `main` or via `scripts/bump-version.sh`. Software-Version is canonical in `Cargo.toml`; Document-Version is canonical here.
 
-**Software-Version:** `4.0.0`   *(canonical in `Cargo.toml` — bumped on `.rs` / `.toml` edits)*
-**Document-Version:** `2.0.0`   *(canonical here — bumped on `.md` edits)*
+**Software-Version:** `4.1.0`   *(canonical in `Cargo.toml` — bumped on `.rs` / `.toml` edits)*
+**Document-Version:** `2.1.0`   *(canonical here — bumped on `.md` edits)*
 **Phase:** Phase 8 — *āyatana* (the environment as the agent's ground) — **in progress**: 3.19 (runtime skills in the spec and `bwoc skill run`), 3.20 (`bwoc doctor` reports each agent's runtime), 3.21 (`facts` + `bwoc migrate --to 4`), 3.23/3.24 (a lead's workers inherit its runtime; a worker may hand work back) and the 4.0.0 rule (a skill that claims work must be a program) shipped in 4.0.0; 3.22 (hash-pinned trust for a skill) follows. Before it, Phase 7 — *anicca* (versioned change & the compatibility contract) **DoD met** — 3.0 shipped as `v2026.9.13-0`. Prior **Phase 6 — *paññā*** (harness eval & cross-platform hardening) **DoD met** *(t29–t31 shipped; t32 deep-memory sqlite-vec parked as premature — see `reports/retro/t32-deep-memory-design.md`)*. **Phase 5 — *saṃvara*** (trust-boundary & sandbox hardening) fully signed off *(t1–t9 + t11: re-exec turn-executor isolation, setrlimit, Landlock FS jail + anti-ptrace, capability gate + taint propagation, deferred-control fence, seccomp network-egress containment + the no-fd invariant)*; Phase 3 vaya + Phase 4 fleet-governance also met
-**Latest release:** [`v2026.12.25-2`](https://github.com/bemindlabs/bwoc-framework/releases/tag/v2026.12.25-2) *(2026-12-25 — **4.0.0** — a skill that claims work must be a program; the 3.2/3.4 deprecations removed)*
+**Latest release:** [`v2026.12.26-0`](https://github.com/bemindlabs/bwoc-framework/releases/tag/v2026.12.26-0) *(2026-12-26 — **4.1.0** — a memory keeps its speaker; a decision names its grounds)*
 **Specification:** [`AGENTS.md`](modules/agent-template/AGENTS.md) v3.0
-**Last-Updated:** `2026-12-25T16:09:55Z`   *(UTC, ISO 8601 — stamped on every edit)*
+**Last-Updated:** `2026-12-25T17:25:10Z`   *(UTC, ISO 8601 — stamped on every edit)*
 
 ---
 
