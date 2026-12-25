@@ -5465,7 +5465,7 @@ name        = "memory-example"
 kind        = "memory-backend"
 version     = "0.1.0"
 description = "No-op Tier 2 memory backend that forwards to Tier 1."
-compat      = ">=3.0.0, <4.0.0"
+compat      = ">=3.0.0, <5.0.0"
 entry       = "bwoc-plugin-memory-example"
 "#,
         );
@@ -5581,7 +5581,7 @@ name        = "weird-kind"
 kind        = "frobnicator"
 version     = "0.1.0"
 description = "Plugin with unknown kind."
-compat      = ">=3.0.0, <4.0.0"
+compat      = ">=3.0.0, <5.0.0"
 entry       = "bin"
 "#,
         );
@@ -5610,7 +5610,7 @@ name        = "iso-29110"
 kind        = "audit"
 version     = "0.1.0"
 description = "ISO/IEC 29110 compliance audit."
-compat      = ">=3.0.0, <4.0.0"
+compat      = ">=3.0.0, <5.0.0"
 entry       = "bwoc-plugin-iso-29110"
 "#,
         );
@@ -5645,7 +5645,7 @@ name        = "jira-cloud-rest"
 kind        = "jira"
 version     = "0.1.0"
 description = "Jira Cloud REST v3 integration adapter."
-compat      = ">=3.0.0, <4.0.0"
+compat      = ">=3.0.0, <5.0.0"
 entry       = "jira.sh"
 "#,
         );
@@ -5675,7 +5675,7 @@ name        = "council-sangha-7"
 kind        = "council"
 version     = "0.1.0"
 description = "Aparihaniya-dhamma 7 consensus council."
-compat      = ">=3.0.0, <4.0.0"
+compat      = ">=3.0.0, <5.0.0"
 entry       = "protocol.sh"
 
 [council]
@@ -5709,7 +5709,7 @@ name        = "figma-rest"
 kind        = "figma"
 version     = "0.1.0"
 description = "Read-mostly Figma REST adapter."
-compat      = ">=3.0.0, <4.0.0"
+compat      = ">=3.0.0, <5.0.0"
 entry       = "figma.sh"
 
 [config.schema]
@@ -5762,7 +5762,7 @@ name        = "figma-rest"
 kind        = "figma"
 version     = "0.1.0"
 description = "Read-mostly Figma REST adapter."
-compat      = ">=3.0.0, <4.0.0"
+compat      = ">=3.0.0, <5.0.0"
 entry       = "figma.sh"
 "#;
 
@@ -6030,7 +6030,7 @@ name        = "gws-auth"
 kind        = "gws"
 version     = "0.1.0"
 description = "Google Workspace OAuth2 credential foundation."
-compat      = ">=3.0.0, <4.0.0"
+compat      = ">=3.0.0, <5.0.0"
 entry       = "gws.sh"
 "#;
 
@@ -6044,7 +6044,7 @@ name        = "{name}"
 kind        = "gws"
 version     = "0.1.0"
 description = "Read-mostly Google Workspace adapter."
-compat      = ">=3.0.0, <4.0.0"
+compat      = ">=3.0.0, <5.0.0"
 entry       = "gws.sh"
 "#
         )
@@ -6083,7 +6083,7 @@ name        = "gws-drive"
 kind        = "gws"
 version     = "0.1.0"
 description = "Read-mostly Google Drive adapter."
-compat      = ">=3.0.0, <4.0.0"
+compat      = ">=3.0.0, <5.0.0"
 entry       = "gws.sh"
 "#,
         );
@@ -6548,7 +6548,7 @@ name        = "jira-cloud-rest"
 kind        = "jira"
 version     = "0.1.0"
 description = "Jira Cloud REST v3 integration adapter."
-compat      = ">=3.0.0, <4.0.0"
+compat      = ">=3.0.0, <5.0.0"
 entry       = "jira.sh"
 "#;
 
@@ -6730,7 +6730,7 @@ name        = "kimi-bridge"
 kind        = "llm-backend"
 version     = "0.1.0"
 description = "Bridge to the kimi backend (vendor name allowed here only)."
-compat      = ">=3.0.0, <4.0.0"
+compat      = ">=3.0.0, <5.0.0"
 entry       = "bin"
 "#,
         );
@@ -6756,7 +6756,7 @@ name        = "neutral-name"
 kind        = "llm-backend"
 version     = "0.1.0"
 description = "A plugin."
-compat      = ">=3.0.0, <4.0.0"
+compat      = ">=3.0.0, <5.0.0"
 entry       = "claude-cli-wrapper"
 "#,
         );
@@ -6811,7 +6811,7 @@ name        = "{name}"
 kind        = "workflow"
 version     = "0.1.0"
 description = "Path-traversal guard test."
-compat      = ">=3.0.0, <4.0.0"
+compat      = ">=3.0.0, <5.0.0"
 entry       = "{entry}"
 "#
             ),
@@ -6918,7 +6918,7 @@ name        = "audit-iso-ref"
 kind        = "audit"
 version     = "0.1.0"
 description = "Reference audit plugin used in tests."
-compat      = ">=3.0.0, <4.0.0"
+compat      = ">=3.0.0, <5.0.0"
 entry       = "audit.sh"
 "#;
 
@@ -7641,7 +7641,7 @@ name        = "memory-example"
 kind        = "memory-backend"
 version     = "0.1.0"
 description = "Non-audit kind — evidence-kind checks must not fire."
-compat      = ">=3.0.0, <4.0.0"
+compat      = ">=3.0.0, <5.0.0"
 entry       = "bin"
 "#,
         );
@@ -7679,7 +7679,7 @@ name        = "memory-example"
 kind        = "memory-backend"
 version     = "0.1.0"
 description = "Non-audit kind."
-compat      = ">=3.0.0, <4.0.0"
+compat      = ">=3.0.0, <5.0.0"
 entry       = "bin"
 "#,
         );
@@ -8004,7 +8004,7 @@ name        = "gcloud-auth"
 kind        = "workflow"
 version     = "0.1.0"
 description = "gcloud credential-state adapter."
-compat      = ">=3.0.0, <4.0.0"
+compat      = ">=3.0.0, <5.0.0"
 entry       = "gcloud.sh"
 "#;
 
@@ -8248,7 +8248,7 @@ name        = "gcloud-compute"
 kind        = "workflow"
 version     = "0.1.0"
 description = "gcloud Compute Engine instance-lifecycle adapter."
-compat      = ">=3.0.0, <4.0.0"
+compat      = ">=3.0.0, <5.0.0"
 entry       = "gcloud.sh"
 "#;
 
@@ -8448,7 +8448,7 @@ name        = "workspace-okrs"
 kind        = "okr"
 version     = "0.1.0"
 description = "Reference okr plugin tracking Objectives + Key Results."
-compat      = ">=3.0.0, <4.0.0"
+compat      = ">=3.0.0, <5.0.0"
 entry       = "okr.sh"
 "#;
 
@@ -8763,7 +8763,7 @@ name        = "council-sangha-7"
 kind        = "council"
 version     = "0.1.0"
 description = "Aparihaniya-dhamma 7 consensus council reference plugin."
-compat      = ">=3.0.0, <4.0.0"
+compat      = ">=3.0.0, <5.0.0"
 entry       = "protocol.sh"
 
 [council]

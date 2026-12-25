@@ -20,7 +20,7 @@ pub const HEADLINE: &str = concat!(
     env!("CARGO_PKG_VERSION_MAJOR"),
     ".",
     env!("CARGO_PKG_VERSION_MINOR"),
-    " — editors and other agents can drive a session, and prompt changes can be tested before you keep them"
+    " — a skill that claims work must be a program, and everything deprecated in 3.x is gone"
 );
 
 /// Short highlight bullets for the current MAJOR.MINOR. Keep ≤6, each a
@@ -31,12 +31,12 @@ pub const HEADLINE: &str = concat!(
 /// the auto-version hook bumps the minor without anyone refreshing this
 /// prose — i.e. "update What's New every release" is enforced, not trusted.
 pub const HIGHLIGHTS: &[&str] = &[
+    "**A skill that claims work must be a program (4.0).** `bwoc check` now fails a skill whose `[contract].exposes` is non-empty and has no `[runtime]` table; `bwoc migrate <workspace> --to 4` gives every such skill a stub program, its schema and the table, keeping the claim and a backup. `bwoc skill run` calls one through the isolated executor without a model, `bwoc skill trust` pins a skill to the exact bytes that will run, `bwoc doctor` says which agents resolve to a runtime, and `facts` is the document kind for what stays text. The entry points deprecated in 3.2/3.4 — `notes`, `retro`, `research`, `tasks`, `memory t2-search` and the dashboard — are gone.",
     "**Drive a session from elsewhere, test a prompt before you keep it (3.18).** `bwoc acp` serves the Agent Client Protocol so an editor can drive a session, asking you there before each tool that needs permission; `bwoc mcp-session` offers one to another agent and denies those tools. `bwoc eval --agent <dir>` scores a fixture with that agent's prompt and policy, and `bwoc improve` drafts a prompt change and drops it if a fixture does worse. `bwoc run` also works on `agy`.",
     "**The trust gate refuses by default (3.17).** The daemon's Kalyāṇamitta quality gate used to deliver a message from a sender missing the recipient's `requiredTrust` qualities with a `trust_warn` log line; it now refuses it and records the refusal in `inbox.refusals.jsonl`. Set `BWOC_TRUST_GATING=warn` to keep the old behavior, or `0` to disable; a manifest `trust.mode` of `off`/`warn` still relaxes it.",
     "**Check the gates, don't just declare them (3.16).** `bwoc gates` maps an agent's four Padhana verification gates to its manifest (`lintCmd`, `formatCmd`, `testCmd`, `buildCmd`) and reports PENDING / PASS / FAIL / UNCONFIGURED — a stub or `{{placeholder}}` is never a pass. The default is a dry run that only prints the commands; `--run` executes them with a scrubbed environment and a 600 s timeout per gate; exit 3 on any FAIL or UNCONFIGURED.",
     "**Eleven more coding CLIs as backends (3.15).** `pi`, `omp`, `devin`, `droid`, `opencode`, `kilo`, `hermes`, `qodercli`, `qwen`, `cursor` and `mastracode` are declared backends — spawn, bare `bwoc --backend <name>`, model pickers and effort forwarding; `droid`, `opencode`, `kilo`, `qodercli` and `mastracode` also run headless with `bwoc run` (never with a bypass flag). Twenty-one backends in all.",
     "**See who is waiting on you (3.14).** With `[integrations.herdr] enabled = true`, `bwoc sessions` shows agents that are `blocked` on you or `done` and unread, from a running herdr server; `bwoc fleet term --backend herdr` opens the fleet as herdr panes, and `[fleet] pane_backend = \"herdr\"` makes `bwoc send` wake agents there. Off by default; unix only.",
-    "**Bring back what you sent (3.13).** In the chat, `PgUp`/`PgDn` step through the lines you already sent from that input — the first `PgUp` sets your half-typed line aside, `PgDn` past the newest brings it back; scrolling stays on `↑`/`↓`, the wheel and `End`. A harness run that is killed (SIGKILL, OOM, panic) is still recorded on the next run, as `end_reason = \"abandoned\"` with an Error span.",
 ];
 
 /// `MAJOR.MINOR` of the current build (the patch component churns on every

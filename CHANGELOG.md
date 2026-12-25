@@ -6,29 +6,26 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [v2026.12.25-2] — 2026-12-25 — 4.0.0
+
+**The environment becomes the contract.** An agent that is only prose is out of support: a skill that claims work must be a program, a skill that runs must be trusted at its exact content, and the entry points deprecated across 3.x are gone. The release ships the migration that makes the first rule survivable, and the measurements that justified it are in `notes/2026-12-25_runtime-skill-prototype.md`.
+
+### Breaking
+
+- **A skill that names operations must be executable.** `bwoc check` fails a skill whose `[contract].exposes` is non-empty and has no `[runtime]` table. `bwoc migrate <workspace> --to 4 --yes` writes a stub program, its schema and the table; the five skills the framework ships carry that stub, and a workspace with prose skills must be migrated the same way.
+- **The 3.2/3.4 deprecations are removed.** `bwoc notes` / `bwoc retro` / `bwoc research` → `bwoc doc <new|list|view> <kind>`; `bwoc tasks` → `bwoc task list --all`; `bwoc memory t2-search` → `bwoc memory search --tier 2`; `bwoc dashboard` → `bwoc fleet`, or `bwoc chat <agent> --tui --fleet`. They are clap usage errors now, not rewrites; `BWOC_NO_DEPRECATION_WARNINGS` went with them and `dashboard.rs` no longer ships.
+
 ### Added
 
-- **Security:** a `[runtime]` skill must be trusted before it runs. `bwoc skill trust <dir>` pins `<sha256>  <dir>` in `~/.bwoc/trusted-skills`, the hash covering the script, its argument schema and the `[runtime]` values that change behaviour; editing any of them needs trusting again, and the refusal names the new fingerprint. `bwoc skill untrust` removes it; `BWOC_TRUST_SKILL=1` widens trust for one process (CI, eval fixtures) (Phase 8, 3.22).
-- `bwoc migrate --to 4`: for every skill that names operations in `[contract].exposes` and has no `[runtime]`, write a `run.py` stub that fails honestly, `input.schema.json`, and a `[runtime]` block — keeping `exposes`, the skill and a backup of the manifest. Dry run by default via `--dry-run`, idempotent, nothing deleted (Phase 8, 3.21).
-- A `facts` document kind: `bwoc doc new facts <title>` writes a table page for the values an agent must know and a person can review — an SLA table, a scope boundary, who approves what — which is where text stays after a skill stops claiming work it cannot do (Phase 8, 3.21).
-- A team chat participant has a kind: `TeamChatMessage.kind` is `agent` (the default, and omitted when written) or `human`, so a log written before this change still parses and a reader can tell a person from an agent. `bwoc team say <team-id> "…" --as <name>` lets a person post; a turn injects their line as `- **<name>** (human): …` (Phase 9, 3.25/3.26).
-- `bwoc skill run <name|dir>` calls a runtime skill once without a model turn: the same isolated child, jail and timeout a turn uses, with the arguments as JSON on stdin or `--args`. `bwoc-harness --skill-run` is the parent half (Phase 8, 3.19).
-- `--lead-depth N` lets a task tree grow: a worker below the limit is told it may write `.bwoc/subtasks.jsonl`, and the queue runs each line as a task of its own — its own worktree, and the skills, model and budget that worker was given. `0` (default) keeps a flat tree (Phase 8, 3.24).
-- A Saṅgha lead's workers inherit its runtime: every `--skill` the lead was given is forwarded to each worker as an absolute path, alongside the model, budgets and vetted mode it already forwarded. Capability now reaches the child, which is the first half of recursive harnessing (Phase 8, 3.23).
-- `bwoc check` validates a skill's `[runtime]` table (`run`, `script`, `input`, `files`, `timeout_secs`, unknown keys rejected) and warns when a skill names operations in `[contract].exposes` but has no runtime — a document, not a tool. The warning becomes a violation in 4.0.0 (ROADMAP Phase 8).
-- `bwoc doctor` reports each active agent's runtime resolution: a harness-driven backend passes when `bwoc-harness` is present, and a vendor-CLI backend warns that the agent runs its own tools, so it has no BWOC runtime, sandbox or skills. A warning today, a violation in 4.0.0 (ROADMAP Phase 8).
-
-### Removed
-
-- **Breaking:** the entry points deprecated in 3.2 and 3.4 are gone — `bwoc notes` / `bwoc retro` / `bwoc research` (use `bwoc doc <new|list|view> <kind>`), `bwoc tasks` (use `bwoc task list --all`), `bwoc memory t2-search` (use `bwoc memory search --tier 2`), and the `bwoc dashboard` TUI (use `bwoc fleet`, or `bwoc chat <agent> --tui --fleet`). They are clap usage errors now, not rewrites; `BWOC_NO_DEPRECATION_WARNINGS` went with them, and `dashboard.rs` no longer ships.
-- `bwoc migrate --to 4`: for every skill that names operations in `[contract].exposes` and has no `[runtime]`, write a `run.py` stub that fails honestly, `input.schema.json`, and a `[runtime]` block — keeping `exposes`, the skill and a backup of the manifest. Dry run with `--dry-run`, idempotent, nothing deleted (Phase 8, 3.21).
-- A Saṅgha lead's workers inherit its runtime: every `--skill` the lead was given is forwarded to each worker as an absolute path, alongside the model, budgets and vetted mode it already forwarded. Capability now reaches the child (Phase 8, 3.23).
-- `bwoc check` validates a skill's `[runtime]` table (`run`, `script`, `input`, `files`, `timeout_secs`, unknown keys rejected) (Phase 8, 3.19).
-- `bwoc doctor` reports each active agent's runtime resolution: a harness-driven backend passes when `bwoc-harness` is present, and a vendor-CLI backend warns that the agent runs its own tools, so it has no BWOC runtime, sandbox or skills (Phase 8, 3.20).
-
-### Changed
-
-- **Breaking:** `bwoc check` now fails a skill that names operations in `[contract].exposes` without a `[runtime]` table — the Phase 8 rule, landed a step before 4.0.0 itself. The five skills shipped with the framework gained a stub program and a `[runtime]` block through `bwoc migrate --to 4`, so the framework's own tree passes; a workspace with prose skills must be migrated the same way (`bwoc migrate <workspace> --to 4 --yes`).
+- `bwoc skill run <name|dir>` calls a runtime skill once without a model turn: the same isolated child, jail and timeout a turn uses, with the arguments as JSON on stdin or `--args`.
+- `bwoc migrate --to 4` prepares a workspace for the rule: for every skill that claims operations and has no `[runtime]`, a `run.py` stub that fails honestly, `input.schema.json`, and a `[runtime]` block — `exposes`, the skill and a backup of the manifest all kept; dry run with `--dry-run`; idempotent.
+- A `facts` document kind: `bwoc doc new facts <title>` writes a table page for the values an agent must know and a person can review, which is where text stays after a skill stops claiming work.
+- `bwoc doctor` reports each active agent's runtime resolution: a harness-driven backend passes when `bwoc-harness` is present; a vendor-CLI backend warns that the agent runs its own tools, so it has no BWOC runtime, sandbox or skills.
+- `bwoc check` validates a skill's `[runtime]` table — `run`, `script`, `input`, `files`, `timeout_secs`, unknown keys rejected — with the same key set the loader enforces.
+- A Saṅgha lead's workers inherit its runtime: every `--skill` is forwarded to each worker as an absolute path, with the model, budgets and vetted mode.
+- `--lead-depth N` lets a task tree grow: a worker below the limit may write `.bwoc/subtasks.jsonl`, and the queue runs each line as a task of its own, in its own worktree, with the skills, model and budget that worker was given.
+- A team chat participant has a kind: `TeamChatMessage.kind` is `agent` (the default, and omitted when written) or `human`; `bwoc team say <team-id> "…" --as <name>` lets a person post, and a turn injects their line as `- **<name>** (human): …`.
+- **Security:** a `[runtime]` skill must be trusted before it runs. `bwoc skill trust <dir>` pins `<sha256>  <dir>` in `~/.bwoc/trusted-skills`, the hash covering the script, its argument schema and the `[runtime]` values that change behaviour; editing any of them needs trusting again and the refusal names the new fingerprint. `bwoc skill untrust` removes it; `BWOC_TRUST_SKILL=1` widens trust for one process (CI, eval fixtures).
 
 ## [v2026.12.25-1] — 2026-12-25 — 3.18.1
 
