@@ -111,6 +111,8 @@ skill ที่ manifest มีตาราง `[runtime]` จะกลายเ
 
 สิ่งที่ไม่รับประกัน: script ถูกต้องหรือไม่ — นั่นเป็นคำถามของ `bwoc skill verify` และปลอดภัยพอจะโหลดหรือไม่ เป็นของ operator ที่ระบุ `--skill` หนึ่งไดเรกทอรี
 
+`bwoc skill run <name|dir>` เรียก skill หนึ่งครั้งโดยไม่ต้องมี model: โหลด skill แบบเดียวกับที่ turn ทำ และรัน script ใน isolated child ตัวเดียวกัน สิ่งที่พิมพ์ออกมาจึงเป็นสิ่งที่ skill จะทำจริง — script ที่ต้องใช้ network หรือ worktree จะล้มที่นี่เหมือนที่ล้มใน turn argument คือ JSON ทาง stdin หรือใช้ `--args`
+
 skill ที่ประกาศ operation ใน `[contract].exposes` แต่ไม่มี `[runtime]` คือ **เอกสาร** ไม่ใช่ tool `bwoc check` เตือนเรื่องนี้อยู่ และจะกลายเป็น violation ใน 4.0.0 — ดู ROADMAP Phase 8
 
 ---
@@ -261,6 +263,9 @@ bwoc skill show <name> --json
 
 bwoc skill verify <name>            # รันคำสั่งจาก [gates]
 bwoc skill verify --all             # verify ทุก skill ที่ติดตั้ง
+
+bwoc skill run <name|dir>           # เรียก runtime skill หนึ่งครั้ง โดยไม่มี model turn
+bwoc skill run <dir> --args '<json>' # ส่ง argument ทาง flag แทน stdin
 ```
 
 Surface สำหรับ lifecycle (write — รายละเอียดดูในหัวข้อที่อ้างถึง):

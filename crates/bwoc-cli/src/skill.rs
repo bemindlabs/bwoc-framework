@@ -47,6 +47,21 @@ pub struct ShowArgs {
     pub json: bool,
 }
 
+/// `bwoc skill run` — one call of a runtime skill, no model turn (Phase 8, 3.19).
+#[derive(Debug, Clone)]
+pub struct RunArgs {
+    pub common: CommonArgs,
+    /// Skill name under `<workspace>/modules/skills/`, or a path to a skill
+    /// directory (a directory holding `manifest.toml`).
+    pub skill: String,
+    /// JSON arguments matching the skill's `input` schema. When absent they are
+    /// read from stdin.
+    pub args: Option<String>,
+    /// Worktree the script may see when its manifest says `files = "worktree"`.
+    /// Defaults to the current directory.
+    pub workdir: Option<PathBuf>,
+}
+
 #[derive(Debug, Clone)]
 pub struct VerifyArgs {
     pub common: CommonArgs,
@@ -460,6 +475,87 @@ pub fn run_list(args: ListArgs) -> i32 {
 // ---------------------------------------------------------------------------
 // `bwoc skill show <name>` ---------------------------------------------------
 // ---------------------------------------------------------------------------
+
+/// Resolve what `bwoc skill run` was given: a directory holding `manifest.toml`,
+/// or a skill name installed under `<root>/modules/skills/`.
+fn resolve_skill_path(root: &Path, spec: &str) -> Result<PathBuf, String> {
+    let as_path = Path::new(spec);
+    if as_path.join("manifest.toml").is_file() {
+        return Ok(as_path.to_path_buf());
+    }
+    let installed = skills_dir(root).join(spec);
+    if installed.join("manifest.toml").is_file() {
+        return Ok(installed);
+    }
+    Err(format!(
+        "'{spec}' is neither a skill directory (no manifest.toml) nor a name installed in {}",
+        skills_dir(root).display()
+    ))
+}
+
+/// `bwoc skill run` — one call of a runtime skill, no model turn.
+///
+/// The harness owns the loader and the jail; this resolves the skill, hands it
+/// the JSON arguments, and forwards the child's output and exit code. A path
+/// that already is a skill directory needs no workspace, so the command works
+/// on a prototype outside any workspace.
+pub fn run_run(args: RunArgs) -> i32 {
+    let dir = if Path::new(&args.skill).join("manifest.toml").is_file() {
+        PathBuf::from(&args.skill)
+    } else {
+        let root = match resolve_workspace(&args.common) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("bwoc skill run: {e}");
+                return 2;
+            }
+        };
+        match resolve_skill_path(&root, &args.skill) {
+            Ok(d) => d,
+            Err(e) => {
+                eprintln!("bwoc skill run: {e}");
+                return 2;
+            }
+        }
+    };
+
+    let Some(harness) = crate::spawn::Backend::harness_binary() else {
+        eprintln!(
+            "bwoc skill run: bwoc-harness not found next to this bwoc or on PATH. A runtime skill \
+             runs in the harness's isolated turn-executor, so install the harness from the same \
+             release."
+        );
+        return 2;
+    };
+
+    let workdir = args
+        .workdir
+        .clone()
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_else(|| PathBuf::from("."));
+    let mut cmd = std::process::Command::new(&harness);
+    cmd.arg("--skill-run")
+        .arg(&dir)
+        .arg("--workdir")
+        .arg(&workdir);
+    match &args.args {
+        Some(json) => {
+            cmd.arg("--skill-args").arg(json);
+            cmd.stdin(std::process::Stdio::null());
+        }
+        None => {
+            // Arguments are the JSON document on stdin, so a caller can pipe it.
+            cmd.stdin(std::process::Stdio::inherit());
+        }
+    }
+    match cmd.status() {
+        Ok(status) => status.code().unwrap_or(1),
+        Err(e) => {
+            eprintln!("bwoc skill run: cannot start {}: {e}", harness.display());
+            2
+        }
+    }
+}
 
 pub fn run_show(args: ShowArgs) -> i32 {
     let root = match resolve_workspace(&args.common) {
@@ -2042,6 +2138,27 @@ pub fn run_remove(args: RemoveArgs) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolve_skill_path_prefers_a_directory_and_falls_back_to_a_name() {
+        let root = std::env::temp_dir().join(format!("bwoc-skill-run-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let installed = skills_dir(&root).join("scorer");
+        std::fs::create_dir_all(&installed).unwrap();
+        std::fs::write(installed.join("manifest.toml"), "[skill]\n").unwrap();
+        // A directory holding a manifest resolves as given, wherever it sits.
+        assert_eq!(
+            resolve_skill_path(&root, installed.to_str().unwrap()).unwrap(),
+            PathBuf::from(installed.to_str().unwrap())
+        );
+        // A bare name resolves under <root>/modules/skills.
+        assert_eq!(resolve_skill_path(&root, "scorer").unwrap(), installed);
+        // Neither a directory nor an installed name is an error naming both.
+        let err = resolve_skill_path(&root, "missing").unwrap_err();
+        assert!(err.contains("neither a skill directory"), "{err}");
+        assert!(err.contains("modules/skills"), "{err}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn substitute_replaces_all_four_placeholders() {

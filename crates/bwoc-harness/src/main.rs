@@ -183,6 +183,23 @@ struct Args {
     #[arg(long)]
     skill: Vec<PathBuf>,
 
+    /// Run one call of the runtime skill in DIR and print its output, without a
+    /// model turn: the same isolated child, jail and timeout a turn would use.
+    /// JSON arguments come from `--skill-args`, else stdin. Exit 0 when the
+    /// script ran (its own `error:` text still exits 0, as in a turn), 2 when
+    /// the skill cannot be loaded. `bwoc skill run` drives this.
+    #[arg(
+        long = "skill-run",
+        value_name = "DIR",
+        conflicts_with_all = ["task", "resume", "lead", "chat", "headless", "eval", "improve", "list_models"]
+    )]
+    skill_run: Option<PathBuf>,
+
+    /// JSON arguments for `--skill-run` (the tool's `input` schema). When
+    /// omitted they are read from stdin.
+    #[arg(long = "skill-args", requires = "skill_run")]
+    skill_args: Option<String>,
+
     /// Launch an external MCP tool server and register its tools (HV2-5).
     /// Value is the server command line, e.g. `--mcp "my-mcp-server --flag"`;
     /// quote a path or argument that contains spaces. Repeatable.  Tools are exposed as `mcp__<server>__<tool>`.
@@ -444,6 +461,11 @@ async fn run() -> HarnessResult<()> {
             println!("{id}");
         }
         return Ok(());
+    }
+
+    // ── One skill call, no model: `bwoc skill run` drives this. ────────────
+    if let Some(dir) = args.skill_run.clone() {
+        return run_one_skill(&dir, args.skill_args.clone(), &workdir);
     }
 
     // ── Eval mode: run one fixture, score it, exit. Runs before the banner so
@@ -1196,6 +1218,54 @@ async fn score_fixture(
     )
     .await?;
     Ok(result)
+}
+
+/// `--skill-run DIR`: one call of a runtime skill, no model turn. This is the
+/// parent half of the same isolated child a turn uses — same jail, same
+/// timeout, same scrubbed environment — so what it prints is what the skill
+/// will do in a turn, not a friendlier substitute.
+fn run_one_skill(
+    dir: &std::path::Path,
+    args_json: Option<String>,
+    workdir: &std::path::Path,
+) -> HarnessResult<()> {
+    #[cfg(not(unix))]
+    {
+        let _ = (dir, args_json, workdir);
+        Err(bwoc_harness::error::HarnessError::Other(
+            "runtime skills need the isolated turn-executor (unix only)".into(),
+        ))
+    }
+    #[cfg(unix)]
+    {
+        use bwoc_harness::error::HarnessError;
+        use bwoc_harness::tools::ToolImpl;
+        use std::io::Read;
+
+        let tool = bwoc_harness::skill::SkillTool::load(dir)?;
+        let skill = tool
+            .skill_exec()
+            .ok_or_else(|| HarnessError::Other("skill carried no [runtime]".into()))?
+            .clone();
+        let mut json = args_json.unwrap_or_default();
+        if json.trim().is_empty() {
+            std::io::stdin().read_to_string(&mut json).map_err(|e| {
+                HarnessError::Other(format!("reading skill arguments from stdin: {e}"))
+            })?;
+        }
+        let inv = bwoc_harness::turn_executor::ToolInvocation {
+            tool_name: tool.name().to_string(),
+            args_json: json,
+            workdir: workdir.to_path_buf(),
+            confine: true,
+        };
+        let program = std::env::current_exe()
+            .map_err(|e| HarnessError::Other(format!("locating this binary: {e}")))?;
+        let out = bwoc_harness::turn_executor::run_skill_isolated(&program, &inv, &skill)
+            .map_err(|e| HarnessError::Other(format!("skill did not run: {e}")))?;
+        println!("{}", out.content);
+        Ok(())
+    }
 }
 
 /// Load every `--skill`. A skill that fails to load stops the run.

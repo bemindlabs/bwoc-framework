@@ -726,6 +726,10 @@ enum SkillCommand {
     List(SkillListArgs),
     /// Show one skill's manifest + SPEC location (full detail).
     Show(SkillShowArgs),
+    /// Run one call of a runtime skill in the harness's isolated turn-executor
+    /// and print its output — no model, no turn. JSON arguments come from
+    /// --args, else stdin.
+    Run(SkillRunArgs),
     /// Statically check skills and print each `[gates].verify` command without
     /// running it. Pass --run-gates to execute them — they come from an
     /// UNTRUSTED manifest. Exits non-zero on any failure.
@@ -855,6 +859,24 @@ struct SkillShowArgs {
     /// Emit JSON `{ workspace, skill: { ... } }` instead of the human report.
     #[arg(long)]
     json: bool,
+}
+
+#[derive(Args, Debug)]
+struct SkillRunArgs {
+    /// Skill name under `modules/skills/`, or a path to a skill directory (one
+    /// holding `manifest.toml`). A directory needs no workspace.
+    skill: String,
+    /// JSON arguments matching the skill's `input` schema. When omitted they are
+    /// read from stdin.
+    #[arg(long)]
+    args: Option<String>,
+    /// Worktree the script may see when its manifest says `files = "worktree"`.
+    /// Defaults to the current directory.
+    #[arg(long)]
+    workdir: Option<PathBuf>,
+    /// Workspace root, used only when `skill` is a bare name.
+    #[arg(long = "workspace")]
+    workspace: Option<PathBuf>,
 }
 
 #[derive(Args, Debug)]
@@ -3498,6 +3520,14 @@ fn main() -> ExitCode {
                     },
                     name: args.name,
                     json: args.json,
+                }),
+                SkillCommand::Run(args) => skill::run_run(skill::RunArgs {
+                    common: skill::CommonArgs {
+                        workspace: args.workspace,
+                    },
+                    skill: args.skill,
+                    args: args.args,
+                    workdir: args.workdir,
                 }),
                 SkillCommand::Verify(args) => skill::run_verify(skill::VerifyArgs {
                     common: skill::CommonArgs {
