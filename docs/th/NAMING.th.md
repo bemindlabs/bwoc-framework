@@ -114,6 +114,12 @@ Note อยู่ได้ที่:
 
 `bwoc doc new research "<title>"` สร้างไฟล์ใน `research/` ด้วย template ที่ built-in
 
+### `YYYY-MM-DD_<title>.md` — Facts
+
+สำหรับค่าที่ agent ต้องรู้และคนตรวจได้ — ตาราง SLA, ขอบเขตงาน, ใครอนุมัติอะไร — ใช้เมื่อ skill เลิกอ้างงานที่ทำไม่ได้แล้ว (Phase 8) เนื้อหาเป็นตาราง ไม่มีร้อยแก้วให้ดูแล
+
+`bwoc doc new facts "<title>"` สร้างไฟล์ใน `facts/` ด้วย template ที่ built-in
+
 ### `YYYY-MM-DD_<title>.md` — Doc kind กำหนดเอง (ใหม่)
 
 Workspace สามารถประกาศ document kind เพิ่มเติมใน `.bwoc/doc-kinds.toml`:
