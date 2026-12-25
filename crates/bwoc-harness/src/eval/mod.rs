@@ -74,8 +74,8 @@ use crate::agent_loop::{LoopConfig, run_loop};
 use crate::error::HarnessResult;
 use crate::provider::{ChatMessage, ProviderClient};
 use crate::telemetry::Telemetry;
-use crate::tools::ToolContext;
 use crate::tools::registry::default_registry;
+use crate::tools::{ToolContext, ToolRegistry};
 use bwoc_core::trust::backend_trust_tier;
 
 // ---------------------------------------------------------------------------
@@ -254,6 +254,31 @@ pub async fn run_fixture(
     backend: &str,
     agent_prompt: Option<&str>,
 ) -> HarnessResult<EvalResult> {
+    run_fixture_with(
+        fixture,
+        fixture_dir,
+        workdir,
+        provider,
+        loop_config,
+        backend,
+        agent_prompt,
+        default_registry(),
+    )
+    .await
+}
+
+/// [`run_fixture`] with the tools the agent may call, e.g. runtime skills.
+#[allow(clippy::too_many_arguments)]
+pub async fn run_fixture_with(
+    fixture: &Fixture,
+    fixture_dir: &Path,
+    workdir: &Path,
+    provider: Arc<dyn ProviderClient>,
+    loop_config: LoopConfig,
+    backend: &str,
+    agent_prompt: Option<&str>,
+    registry: ToolRegistry,
+) -> HarnessResult<EvalResult> {
     // --- Ambient guard ------------------------------------------------------
     // A chat-only backend cannot drive harness tools, so a tool-requiring
     // fixture is unscorable on it. Skip (not fail) so the suite score is not
@@ -277,7 +302,7 @@ pub async fn run_fixture(
 
     // --- Run the agent loop -------------------------------------------------
     let ctx = ToolContext::new(workdir);
-    let registry = Arc::new(default_registry());
+    let registry = Arc::new(registry);
     let mut telem = Telemetry::new(format!("eval-{}", fixture.fixture.id), "eval-runner");
 
     let loop_result = run_loop(

@@ -246,6 +246,12 @@ pub trait ToolImpl: Send + Sync {
     ) -> Result<ToolOutput, HarnessError> {
         Ok(ToolOutput::text(self.execute(args, ctx).await?))
     }
+
+    /// `Some` when this is a runtime skill: the turn executor runs the returned
+    /// script in its isolated child instead of calling [`Self::execute`].
+    fn skill_exec(&self) -> Option<&crate::skill::SkillExec> {
+        None
+    }
 }
 
 #[cfg(test)]

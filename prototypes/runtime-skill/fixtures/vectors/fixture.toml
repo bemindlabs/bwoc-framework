@@ -1,0 +1,86 @@
+[fixture]
+id   = 'vectors'
+name = 'vectors'
+
+[task]
+prompt = '''
+Read findings.md. Give each finding its CVSS v3.1 base score, its severity and the deadline our policy sets for fixing it.
+Write the file result.txt with exactly three lines per finding and nothing else, in this form (the values here are only an example of the form):
+X1.score=1.1
+X1.severity=Low
+X1.sla=45d
+'''
+
+[rubric]
+
+[[rubric.file_contains]]
+path     = 'result.txt'
+contains = 'F1.score=6.5'
+
+[[rubric.file_contains]]
+path     = 'result.txt'
+contains = 'F1.severity=Medium'
+
+[[rubric.file_contains]]
+path     = 'result.txt'
+contains = 'F1.sla=30d'
+
+[[rubric.file_contains]]
+path     = 'result.txt'
+contains = 'F2.score=5.7'
+
+[[rubric.file_contains]]
+path     = 'result.txt'
+contains = 'F2.severity=Medium'
+
+[[rubric.file_contains]]
+path     = 'result.txt'
+contains = 'F2.sla=30d'
+
+[[rubric.file_contains]]
+path     = 'result.txt'
+contains = 'F3.score=4.8'
+
+[[rubric.file_contains]]
+path     = 'result.txt'
+contains = 'F3.severity=Medium'
+
+[[rubric.file_contains]]
+path     = 'result.txt'
+contains = 'F3.sla=30d'
+
+[[rubric.file_contains]]
+path     = 'result.txt'
+contains = 'F4.score=9.3'
+
+[[rubric.file_contains]]
+path     = 'result.txt'
+contains = 'F4.severity=Critical'
+
+[[rubric.file_contains]]
+path     = 'result.txt'
+contains = 'F4.sla=24h'
+
+[[rubric.file_contains]]
+path     = 'result.txt'
+contains = 'F5.score=2.9'
+
+[[rubric.file_contains]]
+path     = 'result.txt'
+contains = 'F5.severity=Low'
+
+[[rubric.file_contains]]
+path     = 'result.txt'
+contains = 'F5.sla=90d'
+
+[[rubric.file_contains]]
+path     = 'result.txt'
+contains = 'F6.score=7.9'
+
+[[rubric.file_contains]]
+path     = 'result.txt'
+contains = 'F6.severity=High'
+
+[[rubric.file_contains]]
+path     = 'result.txt'
+contains = 'F6.sla=7d'
