@@ -14,7 +14,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - A Saṅgha lead's workers inherit its runtime: every `--skill` the lead was given is forwarded to each worker as an absolute path, alongside the model, budgets and vetted mode it already forwarded. Capability now reaches the child, which is the first half of recursive harnessing (Phase 8, 3.23).
 - `bwoc check` validates a skill's `[runtime]` table (`run`, `script`, `input`, `files`, `timeout_secs`, unknown keys rejected) and warns when a skill names operations in `[contract].exposes` but has no runtime — a document, not a tool. The warning becomes a violation in 4.0.0 (ROADMAP Phase 8).
 - `bwoc doctor` reports each active agent's runtime resolution: a harness-driven backend passes when `bwoc-harness` is present, and a vendor-CLI backend warns that the agent runs its own tools, so it has no BWOC runtime, sandbox or skills. A warning today, a violation in 4.0.0 (ROADMAP Phase 8).
-- A Saṅgha lead's workers inherit its runtime: every `--skill` the lead was given is forwarded to each worker as an absolute path, alongside the model, budgets and vetted mode it already forwarded. Capability now reaches the child, which is the first half of recursive harnessing (Phase 8, 3.23).
+
+### Removed
+
+- **Breaking:** the entry points deprecated in 3.2 and 3.4 are gone — `bwoc notes` / `bwoc retro` / `bwoc research` (use `bwoc doc <new|list|view> <kind>`), `bwoc tasks` (use `bwoc task list --all`), `bwoc memory t2-search` (use `bwoc memory search --tier 2`), and the `bwoc dashboard` TUI (use `bwoc fleet`, or `bwoc chat <agent> --tui --fleet`). They are clap usage errors now, not rewrites; `BWOC_NO_DEPRECATION_WARNINGS` went with them, and `dashboard.rs` no longer ships.
 
 ## [v2026.12.25-1] — 2026-12-25 — 3.18.1
 

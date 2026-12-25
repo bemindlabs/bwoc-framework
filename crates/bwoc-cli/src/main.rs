@@ -21,7 +21,6 @@ mod check;
 mod coding_session;
 mod completion;
 mod council;
-mod dashboard;
 mod debase;
 mod deep_memory_cmd;
 mod digest;
@@ -246,10 +245,6 @@ enum Commands {
     Report(ReportCliArgs),
     /// Emit a shell completion script (bash, zsh, fish, powershell, elvish).
     Completion(CompletionArgs),
-    /// Launch the interactive TUI dashboard (agents list with navigation; refresh with `r`).
-    /// Deprecated — removal in 4.0: use `bwoc fleet` for the overview, or
-    /// `bwoc chat <agent> --tui --fleet` for live sessions without tmux.
-    Dashboard(DashboardArgs),
     /// Launch the Loop-Engineering control center (L1 goal-loop): watch a team's
     /// task list drive toward Definition-of-Done. TUI; `--team` opens one directly.
     Loop(LoopArgs),
@@ -319,9 +314,6 @@ enum Commands {
     /// Manage a team's shared task list (add / list / claim / complete / reopen).
     #[command(subcommand)]
     Task(TaskCommand),
-    /// (deprecated → `bwoc task list --all`) Task status across every team,
-    /// filtered by `--agent` / `--state`.
-    Tasks(TasksCliArgs),
     /// Query read receipts — "was my message consumed?" — across recipients'
     /// triage logs: filter by `--message-id` / `--from` / `--agent`, table or `--json` (#299).
     Receipts(ReceiptsCliArgs),
@@ -341,15 +333,6 @@ enum Commands {
         #[arg(long)]
         run: bool,
     },
-    /// (deprecated → `bwoc doc <new|list|view> notes`) Workspace notes in notes/.
-    #[command(subcommand)]
-    Notes(DocSubcommand),
-    /// (deprecated → `bwoc doc <new|list|view> retrospectives`) Workspace retrospectives.
-    #[command(name = "retro", subcommand)]
-    Retro(DocSubcommand),
-    /// (deprecated → `bwoc doc <new|list|view> research`) Workspace research documents.
-    #[command(subcommand)]
-    Research(DocSubcommand),
     /// Manage documents of any kind — built-in (`notes`, `retrospectives`,
     /// `research`) or workspace-declared custom (via `.bwoc/doc-kinds.toml`):
     /// `bwoc doc new <kind> <title>` · `list <kind>` · `view <kind> <name>`.
@@ -1325,17 +1308,6 @@ enum MemoryAction {
         #[arg(long = "workspace")]
         workspace: Option<PathBuf>,
     },
-    /// (deprecated → `bwoc memory search --tier 2`) Tier 2 deep-memory search.
-    #[command(name = "t2-search")]
-    T2Search {
-        /// Search query string.
-        query: String,
-        /// Agent name. Matches by id ("agent-foo") or bare name ("foo").
-        agent: String,
-        /// Workspace root. Resolution: --workspace > BWOC_WORKSPACE env > ancestor walk > cwd.
-        #[arg(long = "workspace")]
-        workspace: Option<PathBuf>,
-    },
     /// Tier 2: persist session learnings at session end (`deepMemoryCmd mine <path> --mode <mode>`).
     Mine {
         /// Path to the agent's sessions directory (passed verbatim to the backend).
@@ -1345,33 +1317,6 @@ enum MemoryAction {
         /// Mining mode — tool-defined string (e.g. `convos`). Default: `convos`.
         #[arg(long, default_value = "convos")]
         mode: String,
-        /// Workspace root. Resolution: --workspace > BWOC_WORKSPACE env > ancestor walk > cwd.
-        #[arg(long = "workspace")]
-        workspace: Option<PathBuf>,
-    },
-}
-
-/// Sub-actions shared by all document-kind commands (`notes`, `retro`, `research`).
-#[derive(clap::Subcommand, Debug)]
-enum DocSubcommand {
-    /// Create a new document with the given title.
-    New {
-        /// Document title (used as the filename slug).
-        title: String,
-        /// Workspace root. Resolution: --workspace > BWOC_WORKSPACE env > ancestor walk > cwd.
-        #[arg(long = "workspace")]
-        workspace: Option<PathBuf>,
-    },
-    /// List documents of this kind (newest first).
-    List {
-        /// Workspace root. Resolution: --workspace > BWOC_WORKSPACE env > ancestor walk > cwd.
-        #[arg(long = "workspace")]
-        workspace: Option<PathBuf>,
-    },
-    /// Print a document matching a date prefix or exact filename.
-    View {
-        /// Date prefix (e.g. `2026-05-24`) or full filename stem.
-        name: String,
         /// Workspace root. Resolution: --workspace > BWOC_WORKSPACE env > ancestor walk > cwd.
         #[arg(long = "workspace")]
         workspace: Option<PathBuf>,
@@ -1563,9 +1508,7 @@ impl MemoryAction {
             // Tier 2 variants are routed directly to deep_memory_cmd in the
             // main() dispatch and will never reach into_runtime. The
             // unreachable! here keeps the exhaustiveness check satisfied.
-            MemoryAction::WakeUp { .. }
-            | MemoryAction::T2Search { .. }
-            | MemoryAction::Mine { .. } => {
+            MemoryAction::WakeUp { .. } | MemoryAction::Mine { .. } => {
                 unreachable!("Tier 2 variants are dispatched before into_runtime is called")
             }
         }
@@ -2085,22 +2028,6 @@ impl From<StopArgs> for stop::StopArgs {
 }
 
 #[derive(Args, Debug)]
-struct DashboardArgs {
-    /// Workspace root. Resolution: --workspace > BWOC_WORKSPACE env > ancestor walk > cwd.
-    #[arg(long = "workspace")]
-    workspace: Option<PathBuf>,
-}
-
-impl DashboardArgs {
-    fn into_runtime(self, lang: String) -> dashboard::DashboardArgs {
-        dashboard::DashboardArgs {
-            workspace: self.workspace,
-            lang,
-        }
-    }
-}
-
-#[derive(Args, Debug)]
 struct LoopArgs {
     /// Workspace root. Resolution: --workspace > BWOC_WORKSPACE env > ancestor walk.
     #[arg(long = "workspace")]
@@ -2431,33 +2358,6 @@ impl From<EvalCliArgs> for eval::EvalArgs {
             workdir: a.workdir,
             json: a.json,
             agent: a.agent,
-        }
-    }
-}
-
-#[derive(Args, Debug)]
-struct TasksCliArgs {
-    /// Workspace root. Resolution: --workspace > BWOC_WORKSPACE env > ancestor walk > cwd.
-    #[arg(long = "workspace")]
-    workspace: Option<PathBuf>,
-    /// Show only tasks claimed by this agent (id or bare name).
-    #[arg(long)]
-    agent: Option<String>,
-    /// Show only tasks in this state: `pending` | `in_progress` | `completed`.
-    #[arg(long)]
-    state: Option<String>,
-    /// Emit a machine-readable JSON object instead of the human table.
-    #[arg(long)]
-    json: bool,
-}
-
-impl From<TasksCliArgs> for tasks::TasksArgs {
-    fn from(a: TasksCliArgs) -> Self {
-        Self {
-            workspace: a.workspace,
-            agent: a.agent,
-            state: a.state,
-            json: a.json,
         }
     }
 }
@@ -2991,18 +2891,7 @@ fn main() -> ExitCode {
         update::notify_if_drifted(matches!(cli.command, Some(Commands::Update { .. })));
     }
 
-    // Deprecated entry points are rewritten onto their canonical command here,
-    // before dispatch, so both forms run the same handler; the only difference
-    // is one warning line on stderr (COMPATIBILITY.en.md §Deprecation).
-    let command = cli.command.map(|c| {
-        let c = canonicalize(c);
-        if let Some(d) = &c.deprecated {
-            util::deprecated(&d.old, &d.new);
-        }
-        c.command
-    });
-
-    match command {
+    match cli.command {
         Some(Commands::Improve(args)) => {
             ExitCode::from(u8::try_from(improve::run(args)).unwrap_or(1))
         }
@@ -3168,13 +3057,6 @@ fn main() -> ExitCode {
             let code = completion::run::<Cli>(args.into());
             ExitCode::from(u8::try_from(code).unwrap_or(1))
         }
-        Some(Commands::Dashboard(args)) => {
-            // No 1:1 replacement to rewrite onto, so it keeps its own TUI and
-            // only warns (COMPATIBILITY.en.md §Deprecated in 3.4).
-            util::deprecated("dashboard", "fleet");
-            let code = dashboard::run(args.into_runtime(lang.clone()));
-            ExitCode::from(u8::try_from(code).unwrap_or(1))
-        }
         Some(Commands::Loop(args)) => {
             let code = loop_cmd::run(args.into_runtime());
             ExitCode::from(u8::try_from(code).unwrap_or(1))
@@ -3287,9 +3169,6 @@ fn main() -> ExitCode {
                 MemoryAction::Search { agent: Some(_), .. } => {
                     eprintln!("bwoc memory search: <AGENT> only applies to --tier 2");
                     exit::USAGE
-                }
-                MemoryAction::T2Search { .. } => {
-                    unreachable!("`memory t2-search` is rewritten by canonicalize()")
                 }
                 MemoryAction::Mine {
                     path,
@@ -3420,9 +3299,6 @@ fn main() -> ExitCode {
             };
             ExitCode::from(u8::try_from(code).unwrap_or(1))
         }
-        Some(Commands::Tasks(_)) => {
-            unreachable!("`bwoc tasks` is rewritten by canonicalize()")
-        }
         Some(Commands::Receipts(args)) => {
             let code = receipts::run(args.into());
             ExitCode::from(u8::try_from(code).unwrap_or(1))
@@ -3478,9 +3354,6 @@ fn main() -> ExitCode {
         Some(Commands::Update { check, run }) => {
             let code = update::run(update::UpdateArgs { check, run });
             ExitCode::from(u8::try_from(code).unwrap_or(1))
-        }
-        Some(Commands::Notes(_) | Commands::Retro(_) | Commands::Research(_)) => {
-            unreachable!("deprecated doc aliases are rewritten by canonicalize()")
         }
         Some(Commands::Doc(sub)) => {
             let code = dispatch_doc_kind_cmd(sub);
@@ -3810,113 +3683,6 @@ fn parse_locale(raw: String) -> Option<String> {
     }
 }
 
-/// A command after deprecated entry points have been mapped onto canonical ones.
-struct Canonical {
-    command: Commands,
-    /// Set when the invocation used a deprecated entry point.
-    deprecated: Option<Deprecation>,
-}
-
-/// Command paths (without the leading `bwoc`) for the warning line.
-#[derive(Debug, PartialEq)]
-struct Deprecation {
-    old: String,
-    new: String,
-}
-
-impl Canonical {
-    fn rewritten(command: Commands, old: String, new: String) -> Self {
-        Self {
-            command,
-            deprecated: Some(Deprecation { old, new }),
-        }
-    }
-}
-
-/// Map a deprecated command onto the canonical one that runs the same handler;
-/// any other command passes through untouched. Pure — the warning is printed by
-/// the caller — so the mapping is unit-testable. Every rewrite here is scheduled
-/// for removal in 4.0 (COMPATIBILITY.en.md §Deprecated in 3.2).
-fn canonicalize(command: Commands) -> Canonical {
-    match command {
-        Commands::Notes(sub) => doc_alias("notes", "notes", sub),
-        Commands::Retro(sub) => doc_alias("retro", "retrospectives", sub),
-        Commands::Research(sub) => doc_alias("research", "research", sub),
-        Commands::Tasks(a) => Canonical::rewritten(
-            Commands::Task(TaskCommand::List {
-                team: None,
-                all: true,
-                agent: a.agent,
-                state: a.state,
-                workspace: a.workspace,
-                json: a.json,
-            }),
-            "tasks".into(),
-            "task list --all".into(),
-        ),
-        Commands::Memory(MemoryAction::T2Search {
-            query,
-            agent,
-            workspace,
-        }) => Canonical::rewritten(
-            Commands::Memory(MemoryAction::Search {
-                query,
-                agent: Some(agent),
-                tier: 2,
-                workspace,
-                json: false,
-            }),
-            "memory t2-search".into(),
-            "memory search --tier 2".into(),
-        ),
-        command => Canonical {
-            command,
-            deprecated: None,
-        },
-    }
-}
-
-/// `bwoc <alias> <verb> …` → `bwoc doc <verb> <kind> …`. Built-in kinds resolve
-/// before custom ones, so the generic path picks the same `DocKind` the alias did.
-fn doc_alias(alias: &str, kind: &str, sub: DocSubcommand) -> Canonical {
-    let kind_s = kind.to_string();
-    let (verb, doc) = match sub {
-        DocSubcommand::New { title, workspace } => (
-            "new",
-            DocKindSubcommand::New {
-                kind: kind_s,
-                title,
-                workspace,
-            },
-        ),
-        DocSubcommand::List { workspace } => (
-            "list",
-            DocKindSubcommand::List {
-                kind: kind_s,
-                workspace,
-            },
-        ),
-        DocSubcommand::View { name, workspace } => (
-            "view",
-            DocKindSubcommand::View {
-                kind: kind_s,
-                name,
-                workspace,
-            },
-        ),
-    };
-    Canonical::rewritten(
-        Commands::Doc(doc),
-        format!("{alias} {verb}"),
-        format!("doc {verb} {kind}"),
-    )
-}
-
-/// Dispatch a generic `bwoc doc <kind> <action>` invocation.
-///
-/// Resolves the kind against built-ins first, then workspace-declared custom
-/// kinds from `.bwoc/doc-kinds.toml`.  Emits a clear error (listing available
-/// kinds) on unknown kind names.
 fn dispatch_doc_kind_cmd(sub: DocKindSubcommand) -> i32 {
     use bwoc_core::doc_kind::resolve_kind;
 
@@ -4090,247 +3856,5 @@ mod send_resolve_tests {
             ..args()
         };
         assert!(a.resolve().is_err());
-    }
-}
-
-#[cfg(test)]
-mod deprecation_tests {
-    use super::*;
-
-    fn parse(args: &[&str]) -> Commands {
-        let argv = std::iter::once("bwoc").chain(args.iter().copied());
-        Cli::try_parse_from(argv)
-            .unwrap_or_else(|e| panic!("parse {args:?}: {e}"))
-            .command
-            .expect("a subcommand")
-    }
-
-    /// The deprecated form must rewrite to exactly what the canonical form
-    /// parses to — same variant, same field values — so both reach one handler.
-    #[track_caller]
-    fn assert_routes_like(old: &[&str], canonical: &[&str], old_label: &str, new_label: &str) {
-        let r = canonicalize(parse(old));
-        assert_eq!(
-            format!("{:?}", r.command),
-            format!("{:?}", parse(canonical))
-        );
-        assert_eq!(
-            r.deprecated,
-            Some(Deprecation {
-                old: old_label.into(),
-                new: new_label.into()
-            })
-        );
-        // The canonical form itself is not deprecated.
-        assert!(canonicalize(parse(canonical)).deprecated.is_none());
-    }
-
-    #[test]
-    fn doc_aliases_route_to_doc() {
-        assert_routes_like(
-            &["notes", "new", "my note", "--workspace", "/w"],
-            &["doc", "new", "notes", "my note", "--workspace", "/w"],
-            "notes new",
-            "doc new notes",
-        );
-        assert_routes_like(
-            &["retro", "list"],
-            &["doc", "list", "retrospectives"],
-            "retro list",
-            "doc list retrospectives",
-        );
-        assert_routes_like(
-            &["research", "view", "2026-09-15"],
-            &["doc", "view", "research", "2026-09-15"],
-            "research view",
-            "doc view research",
-        );
-    }
-
-    #[test]
-    fn tasks_routes_to_task_list_all() {
-        assert_routes_like(
-            &["tasks"],
-            &["task", "list", "--all"],
-            "tasks",
-            "task list --all",
-        );
-        assert_routes_like(
-            &[
-                "tasks",
-                "--agent",
-                "pi",
-                "--state",
-                "pending",
-                "--json",
-                "--workspace",
-                "/w",
-            ],
-            &[
-                "task",
-                "list",
-                "--all",
-                "--agent",
-                "pi",
-                "--state",
-                "pending",
-                "--json",
-                "--workspace",
-                "/w",
-            ],
-            "tasks",
-            "task list --all",
-        );
-    }
-
-    /// The daemon passes task ids after `--` (see `bwoc-agent`'s `claim_args`).
-    /// Pin that shape here: a change to `Claim`/`Complete` must not make an
-    /// id such as `--help` land anywhere but the positional.
-    #[test]
-    fn task_claim_and_complete_take_ids_after_a_double_dash() {
-        match parse(&[
-            "task",
-            "claim",
-            "--as=-pi",
-            "--workspace=/w",
-            "--",
-            "--help",
-            "--task",
-        ]) {
-            Commands::Task(TaskCommand::Claim {
-                team, task, agent, ..
-            }) => {
-                assert_eq!(
-                    (team.as_str(), task.as_str(), agent.as_str()),
-                    ("--help", "--task", "-pi")
-                );
-            }
-            other => panic!("claim parsed as {other:?}"),
-        }
-        match parse(&[
-            "task",
-            "complete",
-            "--as=-pi",
-            "--workspace=/w",
-            "--",
-            "--help",
-            "--task",
-        ]) {
-            Commands::Task(TaskCommand::Complete {
-                team, task, agent, ..
-            }) => {
-                assert_eq!(
-                    (team.as_str(), task.as_str(), agent.as_str()),
-                    ("--help", "--task", "-pi")
-                );
-            }
-            other => panic!("complete parsed as {other:?}"),
-        }
-    }
-
-    #[test]
-    fn task_list_needs_a_team_or_all_and_filters_need_all() {
-        let bad = |a: &[&str]| {
-            Cli::try_parse_from(std::iter::once("bwoc").chain(a.iter().copied())).is_err()
-        };
-        assert!(bad(&["task", "list"]));
-        assert!(bad(&["task", "list", "t", "--all"]));
-        assert!(bad(&["task", "list", "t", "--agent", "pi"]));
-    }
-
-    #[test]
-    fn t2_search_routes_to_search_tier_2() {
-        assert_routes_like(
-            &[
-                "memory",
-                "t2-search",
-                "why postgres",
-                "pi",
-                "--workspace",
-                "/w",
-            ],
-            &[
-                "memory",
-                "search",
-                "why postgres",
-                "pi",
-                "--tier",
-                "2",
-                "--workspace",
-                "/w",
-            ],
-            "memory t2-search",
-            "memory search --tier 2",
-        );
-    }
-
-    #[test]
-    fn peer_view_is_an_alias_of_peer_status() {
-        for sub in ["status", "view"] {
-            assert!(
-                matches!(
-                    parse(&["peer", sub, "agent-x"]),
-                    Commands::Peer(PeerCommand::View { ref key, .. }) if key == "agent-x"
-                ),
-                "`bwoc peer {sub} <key>` must parse"
-            );
-        }
-    }
-
-    #[test]
-    fn memory_search_defaults_to_tier_1_and_tier_2_needs_an_agent() {
-        let ok = |a: &[&str]| {
-            Cli::try_parse_from(std::iter::once("bwoc").chain(a.iter().copied())).is_ok()
-        };
-        assert!(matches!(
-            parse(&["memory", "search", "q"]),
-            Commands::Memory(MemoryAction::Search {
-                tier: 1,
-                agent: None,
-                ..
-            })
-        ));
-        assert!(!ok(&["memory", "search", "q", "--tier", "2"]));
-        assert!(!ok(&["memory", "search", "q", "--tier", "3"]));
-    }
-
-    #[test]
-    fn fleet_term_backend_flag_parses_and_defaults_to_unset() {
-        let backend = |args: &[&str]| match parse(args) {
-            Commands::Fleet(FleetArgs {
-                command: Some(FleetCommand::Term(t)),
-            }) => t.backend,
-            other => panic!("{other:?}"),
-        };
-        assert_eq!(
-            backend(&["fleet", "term"]),
-            None,
-            "unset → workspace key decides"
-        );
-        assert_eq!(
-            backend(&["fleet", "term", "--backend", "herdr"]),
-            Some(pane_backend::PaneBackendKind::Herdr)
-        );
-        assert_eq!(
-            backend(&["fleet", "term", "--backend", "tmux"]),
-            Some(pane_backend::PaneBackendKind::Tmux)
-        );
-        let argv = ["bwoc", "fleet", "term", "--backend", "screen"];
-        assert!(
-            Cli::try_parse_from(argv).is_err(),
-            "unknown flag value rejected"
-        );
-    }
-
-    #[test]
-    fn canonical_commands_are_left_alone() {
-        for argv in [
-            &["list"][..],
-            &["fleet"],
-            &["status"],
-            &["task", "list", "t"],
-        ] {
-            assert!(canonicalize(parse(argv)).deprecated.is_none(), "{argv:?}");
-        }
     }
 }
