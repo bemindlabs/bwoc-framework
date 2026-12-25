@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Memory keeps its speaker (Phase 9, 3.27): `bwoc memory mine` passes `--speaker`/`--scope` (`team` | `participant` | `personal`) to the configured `deepMemoryCmd`, the bundled `bwoc-deep-memory` stores both columns (migrating an older store in place) and filters on them with `bwoc memory search --by … --scope …`, and a harness run mines as its agent with `team` scope. A backend that does not understand the flags ignores them.
+
 ## [v2026.12.25-2] — 2026-12-25 — 4.0.0
 
 **The environment becomes the contract.** An agent that is only prose is out of support: a skill that claims work must be a program, a skill that runs must be trusted at its exact content, and the entry points deprecated across 3.x are gone. The release ships the migration that makes the first rule survivable, and the measurements that justified it are in `notes/2026-12-25_runtime-skill-prototype.md`.

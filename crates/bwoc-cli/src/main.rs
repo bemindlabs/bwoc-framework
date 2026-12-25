@@ -1337,6 +1337,13 @@ enum MemoryAction {
         /// Mining mode — tool-defined string (e.g. `convos`). Default: `convos`.
         #[arg(long, default_value = "convos")]
         mode: String,
+        /// Who the memories belong to (Phase 9, 3.27). Default: the agent's id,
+        /// so a recalled memory can say whose it is.
+        #[arg(long)]
+        speaker: Option<String>,
+        /// How far they may travel: `team` (default) | `participant` | `personal`.
+        #[arg(long, default_value = "team")]
+        scope: String,
         /// Workspace root. Resolution: --workspace > BWOC_WORKSPACE env > ancestor walk > cwd.
         #[arg(long = "workspace")]
         workspace: Option<PathBuf>,
@@ -3196,9 +3203,18 @@ fn main() -> ExitCode {
                     path,
                     agent,
                     mode,
+                    speaker,
+                    scope,
                     workspace,
                 } => deep_memory_cmd::run(deep_memory_cmd::Tier2Args {
-                    action: deep_memory_cmd::Tier2Action::Mine { path, mode },
+                    action: deep_memory_cmd::Tier2Action::Mine {
+                        path,
+                        mode,
+                        // The agent is the speaker unless the operator names
+                        // someone else — a person's note should say so.
+                        speaker: speaker.unwrap_or_else(|| agent.clone()),
+                        scope,
+                    },
                     agent,
                     workspace,
                 }),

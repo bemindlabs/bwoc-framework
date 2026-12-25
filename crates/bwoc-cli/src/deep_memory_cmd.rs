@@ -35,8 +35,14 @@ pub enum Tier2Action {
     WakeUp,
     /// `bwoc memory search --tier 2 <query> <agent>` — find relevant past decisions.
     Search { query: String },
+    // Tier 2 recall filters (Phase 9, 3.27) arrive through the same action.
     /// `bwoc memory mine <path> [--mode <mode>]` — persist session learnings.
-    Mine { path: PathBuf, mode: String },
+    Mine {
+        path: PathBuf,
+        mode: String,
+        speaker: String,
+        scope: String,
+    },
 }
 
 // ---------------------------------------------------------------------------
@@ -122,7 +128,20 @@ pub fn run(args: Tier2Args) -> i32 {
                 1
             }
         },
-        Tier2Action::Mine { path, mode } => match backend.mine(&path, &mode) {
+        Tier2Action::Mine {
+            path,
+            mode,
+            speaker,
+            scope,
+        } => match backend.mine_with(
+            &path,
+            &mode,
+            Some(&bwoc_core::deep_memory::Attribution::new(
+                speaker,
+                bwoc_core::deep_memory::MemoryScope::parse(&scope)
+                    .unwrap_or(bwoc_core::deep_memory::MemoryScope::Team),
+            )),
+        ) {
             Ok(()) => {
                 println!("Tier 2 mine complete: {} (mode={})", path.display(), mode);
                 0
