@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [v2026.12.25-0] — 2026-12-25 — 3.18.0
+
+**Other programs can drive a session, and prompt changes can be tested.** `bwoc acp` for editors, `bwoc mcp-session` for agents, `bwoc eval --agent` and `bwoc improve`; `bwoc run` on `agy`; static Linux builds. `bwoc acp` has not been tried with a real editor yet, nor `bwoc improve` with a real model.
+
 ### Fixed
 
 - **Gate results now reach the session metrics.** `gates_passed` and `gates_failed` were never set, so the retrospective's gate-pass trigger could not fire. Each `run_gates` result in a batch run is now counted.

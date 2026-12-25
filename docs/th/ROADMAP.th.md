@@ -277,6 +277,9 @@ Phase ที่ผลิต **3.0** — major release แรกที่เก�
 | 3.15.0 | `v2026.10.11-0` | backend CLI ของผู้ขายเพิ่มอีก 11 ตัว (`pi`, `omp`, `devin`, `droid`, `opencode`, `kilo`, `hermes`, `qodercli`, `qwen`, `cursor`, `mastracode`) — ประกาศรวม 21 backend; `bwoc run` แบบ headless ใช้ได้กับ 5 ตัว |
 | 3.16.0 | `v2026.10.11-1` | `bwoc gates` ประเมิน verification gate ทั้งสี่ของ Padhana จาก manifest ของ agent (ค่าเริ่มต้นเป็น dry run, ใส่ `--run` เพื่อรันจริง); `AGENTS.md` ของ agent-template กระชับลงจาก 489 เหลือ 396 บรรทัด |
 | 3.17.0 / 3.17.1 | `v2026.10.14-0` / `-1` | trust gate แบบ Kalyāṇamitta ของ daemon เปลี่ยนเป็น enforce (ปฏิเสธ) โดย default; ตั้ง `BWOC_TRUST_GATING=warn` เพื่อคงแบบเตือนอย่างเดียว |
+| 3.17.2 | `v2026.12.20-0` | แก้หกจุดจากการ review: marker ใน inbox, id ที่ชี้ออกนอก `.bwoc/` ได้, task ที่หน้าตาเหมือน option |
+| 3.17.3 | `v2026.12.24-0` | ความปลอดภัย: repository ต้องได้รับความไว้ใจจากคุณก่อน จึงจะรันโปรแกรม แทนที่ policy หรือเลือก endpoint ได้ |
+| 3.18.0 | `v2026.12.25-0` | `bwoc acp` และ `bwoc mcp-session`; `bwoc eval --agent` และ `bwoc improve`; `bwoc run` ใช้ `agy` ได้; build แบบ static musl |
 
 **ยังไม่ได้กำหนด phase ถัดไป** รายการใน *สิ่งที่ตั้งใจไม่เอาเข้า 3.0* ข้างบนคือผู้สมัครที่รู้อยู่แล้ว การเลือกเป็นการตัดสินใจของผู้ดูแล เอกสารนี้ไม่ตัดสินแทน
 
