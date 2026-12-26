@@ -12,9 +12,11 @@
 //! **Tier 1 is unchanged.** The existing `bwoc memory list | show | put |
 //! search | rm` subcommands live in `memory.rs` and are not touched here.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use bwoc_core::deep_memory::{self, DeepMemoryStatus};
+use bwoc_core::deep_memory::{
+    self, Attribution, DeepMemory, DeepMemoryError, DeepMemoryStatus, MemoryFilter, MemoryScope,
+};
 use bwoc_core::manifest::Manifest;
 use bwoc_core::workspace::AgentsRegistry;
 
@@ -34,14 +36,15 @@ pub enum Tier2Action {
     /// `bwoc memory wake-up` — emit prior context at session start.
     WakeUp,
     /// `bwoc memory search --tier 2 <query> <agent>` — find relevant past decisions.
-    Search { query: String },
-    // Tier 2 recall filters (Phase 9, 3.27) arrive through the same action.
+    Search { query: String, filter: MemoryFilter },
     /// `bwoc memory mine <path> [--mode <mode>]` — persist session learnings.
     Mine {
         path: PathBuf,
         mode: String,
-        speaker: String,
-        scope: String,
+        /// `None` = the agent itself.
+        speaker: Option<String>,
+        /// `None` = `team`.
+        scope: Option<MemoryScope>,
     },
 }
 
@@ -118,7 +121,7 @@ pub fn run(args: Tier2Args) -> i32 {
                 1
             }
         },
-        Tier2Action::Search { query } => match backend.search(&query) {
+        Tier2Action::Search { query, filter } => match backend.search_with(&query, Some(&filter)) {
             Ok(output) => {
                 print!("{output}");
                 0
@@ -133,15 +136,7 @@ pub fn run(args: Tier2Args) -> i32 {
             mode,
             speaker,
             scope,
-        } => match backend.mine_with(
-            &path,
-            &mode,
-            Some(&bwoc_core::deep_memory::Attribution::new(
-                speaker,
-                bwoc_core::deep_memory::MemoryScope::parse(&scope)
-                    .unwrap_or(bwoc_core::deep_memory::MemoryScope::Team),
-            )),
-        ) {
+        } => match mine(backend.as_ref(), &path, &mode, &lookup_id, speaker, scope) {
             Ok(()) => {
                 println!("Tier 2 mine complete: {} (mode={})", path.display(), mode);
                 0
@@ -151,6 +146,33 @@ pub fn run(args: Tier2Args) -> i32 {
                 1
             }
         },
+    }
+}
+
+/// Mine as `agent_id` with `team` scope unless the operator says otherwise.
+///
+/// A backend written before attribution existed may reject the flags. It is
+/// asked again without them, but only when they were our default: dropping a
+/// scope the operator typed could show a personal note to the whole team.
+fn mine(
+    backend: &dyn DeepMemory,
+    path: &Path,
+    mode: &str,
+    agent_id: &str,
+    speaker: Option<String>,
+    scope: Option<MemoryScope>,
+) -> Result<(), DeepMemoryError> {
+    let asked_for = speaker.is_some() || scope.is_some();
+    let attribution = Attribution::new(
+        speaker.unwrap_or_else(|| agent_id.to_string()),
+        scope.unwrap_or(MemoryScope::Team),
+    );
+    match backend.mine_with(path, mode, Some(&attribution)) {
+        Err(e @ DeepMemoryError::ExitError { .. }) if !asked_for => {
+            eprintln!("bwoc memory mine: {e}; trying again without --speaker/--scope");
+            backend.mine(path, mode)
+        }
+        other => other,
     }
 }
 
@@ -175,5 +197,60 @@ fn resolve_workspace(explicit: Option<PathBuf>) -> Option<PathBuf> {
         if !cur.pop() {
             return None;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    /// A backend that rejects attribution, like one written before 4.1.
+    #[derive(Default)]
+    struct Strict {
+        plain_calls: RefCell<usize>,
+    }
+    impl DeepMemory for Strict {
+        fn wake_up(&self) -> Result<String, DeepMemoryError> {
+            Ok(String::new())
+        }
+        fn search(&self, _query: &str) -> Result<String, DeepMemoryError> {
+            Ok(String::new())
+        }
+        fn mine(&self, _path: &Path, _mode: &str) -> Result<(), DeepMemoryError> {
+            *self.plain_calls.borrow_mut() += 1;
+            Ok(())
+        }
+        fn mine_with(
+            &self,
+            _path: &Path,
+            _mode: &str,
+            _attribution: Option<&Attribution>,
+        ) -> Result<(), DeepMemoryError> {
+            Err(DeepMemoryError::ExitError {
+                exit_code: 2,
+                stderr: "unexpected argument '--speaker'".into(),
+            })
+        }
+        fn status(&self) -> DeepMemoryStatus {
+            DeepMemoryStatus::Disabled
+        }
+    }
+
+    #[test]
+    fn an_older_backend_still_gets_the_memories() {
+        let b = Strict::default();
+        assert!(mine(&b, Path::new("s"), "convos", "agent-a", None, None).is_ok());
+        assert_eq!(*b.plain_calls.borrow(), 1);
+    }
+
+    #[test]
+    fn a_scope_the_operator_typed_is_never_dropped() {
+        let b = Strict::default();
+        let personal = Some(MemoryScope::Personal);
+        assert!(mine(&b, Path::new("s"), "convos", "agent-a", None, personal).is_err());
+        let kla = Some("kla".to_string());
+        assert!(mine(&b, Path::new("s"), "convos", "agent-a", kla, None).is_err());
+        assert_eq!(*b.plain_calls.borrow(), 0);
     }
 }

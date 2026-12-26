@@ -157,18 +157,15 @@ impl DeepMemoryCmd {
         self.invoke(&["search", query], SEARCH_TIMEOUT).await
     }
 
-    /// `mine <artifact> --mode <mode>`: persist this session's history at
-    /// session end. Best-effort — a warning, never an error, so memory
-    /// failures can't fail an otherwise-successful run.
     /// [`Self::mine`] with attribution (Phase 9, 3.27): the agent that ran the
-    /// session is the speaker, and its memories travel as far as the team rule
-    /// allows. A backend that does not know `--speaker` ignores the flags.
+    /// session is the speaker, with `team` scope. A backend that rejects the
+    /// flags is asked again without them, so its memories are still saved.
     pub async fn mine_as(&self, artifact: &Path, mode: &str, speaker: &str) {
         if !artifact.exists() {
             return;
         }
         let artifact_str = artifact.to_string_lossy().into_owned();
-        let _ = self
+        let result = self
             .invoke(
                 &[
                     "mine",
@@ -183,8 +180,21 @@ impl DeepMemoryCmd {
                 MINE_TIMEOUT,
             )
             .await;
+        match result {
+            Ok(report) => log_report(&report),
+            Err(e) => {
+                eprintln!(
+                    "[bwoc-harness] warning: deep-memory mine: {e}; \
+                     trying again without --speaker/--scope"
+                );
+                self.mine(artifact, mode).await;
+            }
+        }
     }
 
+    /// `mine <artifact> --mode <mode>`: persist this session's history at
+    /// session end. Best-effort — a warning, never an error, so memory
+    /// failures can't fail an otherwise-successful run.
     pub async fn mine(&self, artifact: &Path, mode: &str) {
         if !artifact.exists() {
             return;
@@ -194,14 +204,16 @@ impl DeepMemoryCmd {
             .invoke(&["mine", &artifact_str, "--mode", mode], MINE_TIMEOUT)
             .await
         {
-            Ok(report) => {
-                let line = report.trim();
-                if !line.is_empty() {
-                    eprintln!("[bwoc-harness] deep-memory: {line}");
-                }
-            }
+            Ok(report) => log_report(&report),
             Err(e) => eprintln!("[bwoc-harness] warning: deep-memory mine: {e}"),
         }
+    }
+}
+
+fn log_report(report: &str) {
+    let line = report.trim();
+    if !line.is_empty() {
+        eprintln!("[bwoc-harness] deep-memory: {line}");
     }
 }
 
@@ -328,6 +340,32 @@ mod tests {
         // only assert plumbing, not the reference backend's semantics.
         let out = dm.wake_up().await.expect("echo always succeeds");
         assert!(out.contains("prior-context"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_backend_that_rejects_attribution_still_gets_the_memories() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("mined");
+        let script = dir.path().join("strict-memory");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\ncase \"$*\" in *--speaker*) exit 2;; esac\necho \"$*\" >> '{}'\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let dm = DeepMemoryCmd::from_cmd(script.to_str()).unwrap();
+
+        dm.mine_as(&script, "run", "agent-a").await;
+        let mined = std::fs::read_to_string(&log).unwrap();
+        assert_eq!(
+            mined.trim(),
+            format!("mine {} --mode run", script.display())
+        );
     }
 
     #[cfg(unix)]

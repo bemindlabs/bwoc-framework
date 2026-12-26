@@ -117,7 +117,7 @@ script, schema ของ argument และค่า `[runtime]` ที่เป
 แล้ว entry จะไม่ตรง loader จะปฏิเสธพร้อม hash ใหม่และบรรทัดที่ต้องเพิ่ม `bwoc skill untrust <name|dir>`
 ลบ entry นั้น และ `BWOC_TRUST_SKILL=1` ขยายความไว้ใจเฉพาะ process หนึ่ง ซึ่งเป็นวิธีที่ CI และ eval fixture ใช้
 
-`bwoc skill run <name|dir>` เรียก skill หนึ่งครั้งโดยไม่ต้องมี model: โหลด skill แบบเดียวกับที่ turn ทำ และรัน script ใน isolated child ตัวเดียวกัน สิ่งที่พิมพ์ออกมาจึงเป็นสิ่งที่ skill จะทำจริง — script ที่ต้องใช้ network หรือ worktree จะล้มที่นี่เหมือนที่ล้มใน turn argument คือ JSON ทาง stdin หรือใช้ `--args`
+`bwoc skill run <name|dir>` เรียก skill หนึ่งครั้งโดยไม่ต้องมี model: โหลด skill แบบเดียวกับที่ turn ทำ และรัน script ใน isolated child ตัวเดียวกัน สิ่งที่พิมพ์ออกมาจึงเป็นสิ่งที่ skill จะทำจริง — script ที่ต้องใช้ network หรือ worktree จะล้มที่นี่เหมือนที่ล้มใน turn ถ้า skill ล้ม คำสั่งจะออกด้วย exit code ที่ไม่ใช่ 0 พิมพ์เหตุผลทาง stderr และไม่พิมพ์อะไรทาง stdout argument คือ JSON ทาง stdin หรือใช้ `--args`
 
 skill ที่ประกาศ operation ใน `[contract].exposes` แต่ไม่มี `[runtime]` คือ **เอกสารที่อ้างงาน**: `bwoc check` ถือเป็น **violation** (4.0.0) เขียนโปรแกรมและประกาศมัน หรือเลิกอ้าง operation — `bwoc migrate <workspace> --to 4` จะเขียน stub ให้แก้ต่อ
 

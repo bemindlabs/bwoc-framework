@@ -144,6 +144,30 @@ fn skill_run_takes_arguments_from_the_flag_too() {
 }
 
 #[test]
+fn skill_run_fails_when_the_skill_fails() {
+    let dir = write_skill_dir(true);
+    let skill = dir.path().join("echo-skill");
+    let run = |script: &str| {
+        std::fs::write(skill.join("run.sh"), script).unwrap();
+        std::process::Command::new(env!("CARGO_BIN_EXE_bwoc-harness"))
+            .env("BWOC_TRUST_SKILL", "1")
+            .args(["--skill-run", skill.to_str().unwrap(), "--skill-args", "{}"])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap()
+    };
+    let out = run("echo 'not implemented' >&2; exit 2\n");
+    assert!(!out.status.success(), "a failed skill must not exit 0");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("not implemented"), "stderr: {err}");
+
+    // A skill that worked and only talks about errors is still a success.
+    let out = run("echo 'error: 3 found in the log'\n");
+    assert!(out.status.success());
+}
+
+#[test]
 fn skill_run_refuses_a_document() {
     let dir = write_skill_dir(false);
     let skill = dir.path().join("echo-skill");
