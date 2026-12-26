@@ -109,6 +109,18 @@ pub fn run(args: Tier2Args) -> i32 {
         return 0; // non-fatal — Tier 2 absence must not break anything
     }
 
+    // The command runs outside the sandbox, so not if it changed since the
+    // agent's directory was trusted.
+    if let Err(why) = bwoc_core::trusted_values::check_command(
+        &workspace.join(&entry.path),
+        bwoc_core::trusted_values::DEEP_MEMORY_CMD,
+        bwoc_core::trusted_values::DEEP_MEMORY_FILES,
+        crate::workspace::sha256_hex,
+    ) {
+        eprintln!("bwoc memory (Tier 2): {why}");
+        return 1;
+    }
+
     // --- dispatch -----------------------------------------------------------
     match args.action {
         Tier2Action::WakeUp => match backend.wake_up() {

@@ -80,6 +80,18 @@ impl DeepMemoryCmd {
             });
             return None;
         }
+        // Trusted then is not trusted now: the command, or a program of the
+        // directory that it runs, may have been edited since.
+        if let Err(why) = bwoc_core::trusted_values::check_command(
+            workdir,
+            bwoc_core::trusted_values::DEEP_MEMORY_CMD,
+            bwoc_core::trusted_values::DEEP_MEMORY_FILES,
+            crate::workdir_trust::sha256_hex,
+        ) {
+            static ONCE: std::sync::Once = std::sync::Once::new();
+            ONCE.call_once(|| eprintln!("[bwoc-harness] warning: {why}"));
+            return None;
+        }
         Some(dm)
     }
 

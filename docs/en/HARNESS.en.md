@@ -251,9 +251,18 @@ Everything is **opt-in, best-effort, and bounded**: an absent/placeholder `deepM
 A working directory can be a repository someone else wrote, so its files cannot by themselves run programs or widen permissions. A directory is trusted when its absolute path is a line in `~/.bwoc/trusted-dirs` (`$BWOC_HOME/trusted-dirs` when set), or when `BWOC_TRUST_WORKDIR=1` is set for the process. The match is exact: trusting a directory does not trust repositories beneath it. In an untrusted directory:
 
 - `deepMemoryCmd` is not run.
+- `bwoc connect` refuses an agent with `"backend": "cli"` whose `cliCmd` is anything other than `claude` or `codex`.
 - `endpoint` in a project `.bwoc/config.toml` is ignored, so the repository cannot choose where your API key goes.
 - An agent whose manifest `baseUrl` points to another machine is refused, because your API key would go there. `localhost`, `127.0.0.1` and `[::1]` always work. For an agent in `<workspace>/agents/`, listing the workspace is enough.
 - `.bwoc/harness-policy.toml` can only tighten the policy the session would have without it; `allow` entries and patterns do not widen it.
+
+**Values are remembered.** When a session first starts in a trusted directory, or in an agent of a trusted workspace, the harness records its `deepMemoryCmd`, `cliCmd`, `baseUrl` and project `endpoint` in `~/.bwoc/trusted-values.jsonl`. These take effect outside the sandbox, so a value that is later added or changed is not used, and the message says what it was and what it is now. If you made the change, accept it:
+
+```bash
+bwoc workspace trust <dir>
+```
+
+The command also adds the directory to `trusted-dirs` if neither it nor its workspace is there. If a command runs a file in the directory (`sh ./mem.sh`), the content of that file is recorded too; files that program loads in turn are not, so keep such programs outside the directory. An address on this machine is always accepted. With `BWOC_TRUST_WORKDIR=1` nothing is compared.
 
 The harness prints the line to add. `deepMemoryCmd` also runs with a scrubbed environment: of the `BWOC_*` variables it receives `BWOC_HOME`, `BWOC_DEEP_MEMORY_DB` and `BWOC_EMBED_URL` / `_MODEL` / `_API_KEY`.
 

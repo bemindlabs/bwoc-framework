@@ -25,6 +25,19 @@ pub fn is_trusted(workdir: &Path) -> bool {
     bwoc_core::workdir_trust::is_trusted(workdir)
 }
 
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+/// Record what a trusted directory says, before this session runs anything in
+/// it (see [`bwoc_core::trusted_values`]).
+pub fn record_values(workdir: &Path) {
+    if let Err(e) = bwoc_core::trusted_values::record(workdir, sha256_hex) {
+        eprintln!("[bwoc-harness] warning: this directory's trusted values are not recorded: {e}");
+    }
+}
+
 /// The line that tells the operator what was skipped and how to allow it.
 pub fn notice(what: &str, workdir: &Path) -> String {
     let dir = workdir

@@ -23,8 +23,42 @@ pub fn list_path() -> Option<PathBuf> {
 
 /// Is `workdir` trusted by the operator?
 pub fn is_trusted(workdir: &Path) -> bool {
+    is_trusted_by_env() || list_path().is_some_and(|list| is_listed(&list, workdir))
+}
+
+/// Does `BWOC_TRUST_WORKDIR=1` vouch for this process's directories?
+pub fn is_trusted_by_env() -> bool {
     std::env::var(ENV_TRUST_WORKDIR).is_ok_and(|v| v == "1")
-        || list_path().is_some_and(|list| is_listed(&list, workdir))
+}
+
+/// Is `agent_dir`, or the workspace it is an `agents/` entry of, trusted?
+pub fn is_trusted_agent(agent_dir: &Path) -> bool {
+    is_trusted_by_env() || list_path().is_some_and(|list| is_covered(&list, agent_dir))
+}
+
+/// Does the trust list at `list` name `dir`, or the workspace it is an agent of?
+pub fn is_covered(list: &Path, dir: &Path) -> bool {
+    let real = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    is_listed(list, dir) || agents_workspace(&real).is_some_and(|ws| is_listed(list, ws))
+}
+
+/// Add `dir` as a line of the trust list at `list`.
+pub fn add_to_list(list: &Path, dir: &Path) -> Result<(), String> {
+    let fail = |e: std::io::Error| format!("cannot write {}: {e}", list.display());
+    let mut text = match std::fs::read_to_string(list) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(fail(e)),
+    };
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    let dir = dir.canonicalize().map_err(fail)?;
+    text.push_str(&format!("{}\n", dir.display()));
+    if let Some(parent) = list.parent() {
+        std::fs::create_dir_all(parent).map_err(fail)?;
+    }
+    std::fs::write(list, text).map_err(fail)
 }
 
 /// Is `workdir` a line of the trust list at `list`?
@@ -82,19 +116,20 @@ pub fn unattended_in(list: &Path, workdir: &Path) -> Result<Option<Vec<String>>,
 
 /// May the agent at `agent_dir` send requests, and the provider key with them,
 /// to the `baseUrl` in its manifest? Yes for this machine, or when the operator
-/// trusts the agent directory or the workspace it is an `agents/` entry of.
-/// The error says how to allow it.
+/// trusts the agent directory or the workspace it is an `agents/` entry of and
+/// the address is still the one recorded for it. The error says how to allow it.
 pub fn check_agent_endpoint(agent_dir: &Path, url: &str) -> Result<(), String> {
-    if is_loopback_url(url) || is_trusted(agent_dir) {
+    if is_loopback_url(url) {
         return Ok(());
+    }
+    if is_trusted_agent(agent_dir) {
+        let name = crate::trusted_values::BASE_URL;
+        return crate::trusted_values::check(agent_dir, name, Some(url));
     }
     let dir = agent_dir
         .canonicalize()
         .unwrap_or_else(|_| agent_dir.to_path_buf());
     let workspace = agents_workspace(&dir);
-    if workspace.is_some_and(is_trusted) {
-        return Ok(());
-    }
     let list = list_path().map_or_else(
         || "~/.bwoc/trusted-dirs".to_string(),
         |p| p.display().to_string(),
@@ -114,7 +149,7 @@ fn agents_workspace(agent_dir: &Path) -> Option<&Path> {
 }
 
 /// Exact host match on purpose: anything unusual is treated as remote.
-fn is_loopback_url(url: &str) -> bool {
+pub fn is_loopback_url(url: &str) -> bool {
     let url = url.trim();
     let Some(rest) = url
         .strip_prefix("http://")

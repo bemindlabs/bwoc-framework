@@ -253,7 +253,16 @@ working directory อาจเป็น repository ที่คนอื่น�
 - `endpoint` ใน `.bwoc/config.toml` ของโปรเจกต์จะถูกเพิกเฉย repository จึงเลือกไม่ได้ว่า API key ของคุณจะถูกส่งไปที่ไหน
 - agent ที่ `baseUrl` ใน manifest ชี้ไปเครื่องอื่นจะถูกปฏิเสธ เพราะ API key ของคุณจะถูกส่งไปที่นั่น ส่วน `localhost`, `127.0.0.1` และ `[::1]` ใช้ได้เสมอ สำหรับ agent ใน `<workspace>/agents/` เพิ่มแค่ workspace ก็พอ
 - `deepMemoryCmd` จะไม่ถูกรัน
+- `bwoc connect` จะปฏิเสธ agent ที่มี `"backend": "cli"` และ `cliCmd` เป็นค่าอื่นนอกจาก `claude` หรือ `codex`
 - `.bwoc/harness-policy.toml` ทำได้แค่ทำให้ policy เข้มขึ้นกว่าตอนไม่มีไฟล์ รายการและ pattern แบบ `allow` ขยายสิทธิ์ไม่ได้
+
+**ระบบจำค่าไว้** เมื่อเริ่ม session ครั้งแรกใน directory ที่เชื่อถือ หรือใน agent ของ workspace ที่เชื่อถือ harness จะบันทึก `deepMemoryCmd`, `cliCmd`, `baseUrl` และ `endpoint` ของโปรเจกต์ไว้ใน `~/.bwoc/trusted-values.jsonl` ค่าเหล่านี้มีผลนอก sandbox ถ้าถูกเพิ่มหรือเปลี่ยนภายหลังจึงไม่ถูกใช้ และข้อความจะบอกว่าค่าเดิมคืออะไร ค่าใหม่คืออะไร ถ้าคุณเป็นคนเปลี่ยนเอง ให้ยืนยันด้วย:
+
+```bash
+bwoc workspace trust <dir>
+```
+
+คำสั่งนี้จะเพิ่ม directory ลงใน `trusted-dirs` ให้ด้วย ถ้ายังไม่มีทั้งตัวมันและ workspace ของมัน ถ้าคำสั่งรันไฟล์ใน directory นั้น (`sh ./mem.sh`) เนื้อหาของไฟล์จะถูกบันทึกด้วย แต่ไฟล์ที่โปรแกรมนั้นโหลดต่ออีกทอดจะไม่ถูกบันทึก จึงควรเก็บโปรแกรมแบบนี้ไว้นอก directory ส่วน address ที่อยู่ในเครื่องนี้ใช้ได้เสมอ และเมื่อตั้ง `BWOC_TRUST_WORKDIR=1` จะไม่มีการเทียบค่า
 
 harness จะพิมพ์บรรทัดที่ต้องเพิ่มให้ `deepMemoryCmd` ยังรันด้วย environment ที่ถูก scrub โดยในกลุ่ม `BWOC_*` จะได้รับ `BWOC_HOME`, `BWOC_DEEP_MEMORY_DB` และ `BWOC_EMBED_URL` / `_MODEL` / `_API_KEY`
 

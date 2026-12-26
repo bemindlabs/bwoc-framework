@@ -197,7 +197,7 @@ bwoc-framework/
 └── .gitignore
 ```
 
-Per user, independent of any workspace: `~/.bwoc/` holds the defaults, the shared memory, `trusted-dirs`, `trusted-skills`, `unattended.toml` and the provider keys. Resolution order for the workspace: `--workspace` → `BWOC_WORKSPACE` → the nearest ancestor with `.bwoc/` → exit 2 with a hint. Full spec: [`WORKSPACE.en.md`](docs/en/WORKSPACE.en.md).
+Per user, independent of any workspace: `~/.bwoc/` holds the defaults, the shared memory, `trusted-dirs`, `trusted-values.jsonl`, `trusted-skills`, `unattended.toml` and the provider keys. Resolution order for the workspace: `--workspace` → `BWOC_WORKSPACE` → the nearest ancestor with `.bwoc/` → exit 2 with a hint. Full spec: [`WORKSPACE.en.md`](docs/en/WORKSPACE.en.md).
 
 ## Environment Variables
 
@@ -207,7 +207,7 @@ Per user, independent of any workspace: `~/.bwoc/` holds the defaults, the share
 | `BWOC_LANG` | CLI language: `en` or `th`, after `--lang` and before `$LANG`. |
 | `BWOC_BACKEND` · `BWOC_MODEL` · `BWOC_ENDPOINT` | Provider for a bare `bwoc` session, under the flags and over `[runtime]` defaults. |
 | `BWOC_TEMPLATE` | Template directory for `bwoc new`. |
-| `BWOC_HOME` | Base directory for `trusted-dirs`, `trusted-skills` and `unattended.toml`. Default `~/.bwoc`. |
+| `BWOC_HOME` | Base directory for `trusted-dirs`, `trusted-values.jsonl`, `trusted-skills` and `unattended.toml`. Default `~/.bwoc`. |
 | `BWOC_TRUST_GATING` | The daemon's Kalyāṇamitta gate: `enforce` (default), `warn`, or `0`. |
 | `BWOC_TRUST_WORKDIR=1` | Treat this process's working directories as trusted. A directory's own policy can then widen permissions instead of only tightening them — set it only where you wrote the files. A lead's workers inherit it. |
 | `BWOC_TRUST_SKILL=1` | Run a runtime skill without a recorded trust entry, for this process only (CI, eval fixtures). |

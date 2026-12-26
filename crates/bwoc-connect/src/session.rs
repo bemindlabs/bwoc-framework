@@ -92,9 +92,6 @@ impl HarnessSessionFactory {
     /// agent's model/endpoint from `config.manifest.json` (best-effort).
     pub fn new(agent_dir: impl AsRef<Path>, platform: &str) -> Result<Self, ConnectError> {
         let agent_dir = agent_dir.as_ref().to_path_buf();
-        let harness = bwoc_core::exec::sibling_binary("bwoc-harness").ok_or_else(|| {
-            ConnectError::Session("bwoc-harness binary not found (install it / add to PATH)".into())
-        })?;
         let manifest = Manifest::load_from_path(&agent_dir.join("config.manifest.json")).ok();
         let model = manifest.as_ref().map(|m| m.primary_model.clone());
         let endpoint = manifest
@@ -105,6 +102,16 @@ impl HarnessSessionFactory {
             .flatten();
         let backend = manifest.as_ref().and_then(|m| m.backend.clone());
         let cli_cmd = manifest.as_ref().and_then(|m| m.cli_cmd.clone());
+        bwoc_core::trusted_values::check_vendor_cli(
+            &agent_dir,
+            backend.as_deref(),
+            cli_cmd.as_deref(),
+            |bytes| format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(bytes)),
+        )
+        .map_err(ConnectError::Session)?;
+        let harness = bwoc_core::exec::sibling_binary("bwoc-harness").ok_or_else(|| {
+            ConnectError::Session("bwoc-harness binary not found (install it / add to PATH)".into())
+        })?;
         Ok(Self {
             harness,
             agent_dir,
@@ -462,6 +469,23 @@ impl Drop for HarnessSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_untrusted_manifest_cannot_choose_the_program_to_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let manifest = serde_json::json!({
+            "name": "a", "agentId": "agent-a", "agentRole": "r", "version": "1",
+            "primaryModel": "m", "memoryPath": "memories", "incarnatedAt": "2026-01-01",
+            "lintCmd": "true", "formatCmd": "true", "testCmd": "true", "buildCmd": "true",
+            "backend": "cli", "cliCmd": "./tool",
+        });
+        let path = dir.path().join("config.manifest.json");
+        std::fs::write(path, manifest.to_string()).unwrap();
+        let error = HarnessSessionFactory::new(dir.path(), "test")
+            .err()
+            .unwrap();
+        assert!(error.to_string().contains("cliCmd"), "{error}");
+    }
 
     #[test]
     fn a_manifest_that_no_longer_parses_removes_the_stale_public_copy() {
