@@ -257,6 +257,8 @@ A working directory can be a repository someone else wrote, so its files cannot 
 
 The harness prints the line to add. `deepMemoryCmd` also runs with a scrubbed environment: of the `BWOC_*` variables it receives `BWOC_HOME`, `BWOC_DEEP_MEMORY_DB` and `BWOC_EMBED_URL` / `_MODEL` / `_API_KEY`.
 
+**A lead's workers.** `bwoc-harness --lead` runs each task in its own worktree under `.bwoc/worktrees/`. The match is exact, so trusting the project does not trust those worktrees, and an `allow` in the project's policy does not reach the workers: they can read but not write, and with `--lead-depth` they cannot hand work back. If you trust the project's files, start the lead with `BWOC_TRUST_WORKDIR=1`; the workers inherit it.
+
 ### Editors over ACP
 
 `bwoc acp` speaks the [Agent Client Protocol](https://agentclientprotocol.com) (v1) on stdio; point an ACP-capable editor at it. It resolves backend and model as bare `bwoc` does and drives one `bwoc-harness --chat` per session, so guardrails and permissions are unchanged. Permissions are asked in the editor, once per call, with no bypass mode. A prompt carrying an attached or linked resource is treated as untrusted input. Client-supplied MCP servers, extra directories and images are refused, as is a session rooted at `/`, your home directory or the bwoc home. There is no session loading yet, and vendor-CLI backends are not supported.
