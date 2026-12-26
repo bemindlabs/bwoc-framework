@@ -16,8 +16,9 @@
 //! <cmd> mine <path> --mode <m>  — persist session learnings at session end
 //! ```
 //!
-//! Since 3.27 (Phase 9) both verbs may carry attribution, and a backend that
-//! does not understand it simply ignores the extra flags:
+//! Since 4.1 (Phase 9, 3.27) both verbs may carry attribution. A backend that
+//! rejects unknown flags is called again without them, unless the operator
+//! asked for a speaker or a scope by name:
 //!
 //! ```text
 //! <cmd> mine <path> --mode <m> --speaker <id> --scope team|participant|personal
