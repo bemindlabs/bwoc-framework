@@ -208,6 +208,9 @@ pub async fn compact_context_with_usage(
     let folded_untrusted = history[1..split]
         .iter()
         .any(|m| crate::session_trust::taints_turn(m.principal()));
+    let folded_outside = history[1..split]
+        .iter()
+        .any(crate::session_trust::from_outside);
 
     let messages = vec![
         ChatMessage::system(SUMMARIZE_SYSTEM),
@@ -249,6 +252,7 @@ pub async fn compact_context_with_usage(
                     "[Summary of {removed} earlier messages — the conversation continues below]\n{trimmed}"
                 ),
                 folded_untrusted,
+                folded_outside,
             ),
             Compaction::Summarized { removed },
             trimmed,
@@ -606,6 +610,30 @@ mod tests {
     /// Either alone refuses the effectful tool; this asserts both. It PASSES —
     /// that is the point.
     #[tokio::test]
+    async fn folding_only_local_tool_output_is_not_outside() {
+        let mut h = vec![ChatMessage::system("sys prompt")];
+        for i in 0..10 {
+            h.push(ChatMessage::operator(format!("go {i} {}", "x".repeat(120))));
+            h.push(ChatMessage::tool_result("c1", "read_file", "x".repeat(120)));
+            h.push(ChatMessage::assistant(Some("done".into()), None));
+        }
+        let mock = EngineMock::summarizing("a tidy summary");
+        let wd = tempfile::tempdir().unwrap();
+        compact_context(&mock, "m", 60, &mut h, wd.path()).await;
+        assert!(
+            matches!(
+                h[1].principal(),
+                bwoc_core::trust::Principal::Summary {
+                    tainted: true,
+                    outside: false
+                }
+            ),
+            "{:?}",
+            h[1].principal()
+        );
+    }
+
+    #[tokio::test]
     async fn gate_survives_compaction_no_effectful_reopen() {
         use crate::policy::{Mode, Policy, PolicyOutcome, run_pipeline};
         use crate::session_trust::{SessionTrust, scan_turn_trust};
@@ -664,7 +692,10 @@ mod tests {
         assert!(
             matches!(
                 h[1].principal(),
-                bwoc_core::trust::Principal::Summary { tainted: true }
+                bwoc_core::trust::Principal::Summary {
+                    tainted: true,
+                    outside: true
+                }
             ),
             "the folded note must be a tainted Summary; got {:?}",
             h[1].principal()

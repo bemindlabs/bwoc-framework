@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- **Directories that run with no approval prompts.** List a directory in `~/.bwoc/unattended.toml` and a session there never asks: an `ask` becomes a denial, and the gated tools you name (`run_command`, for example) may run after the agent has read a file, which until now needed a person in chat and was refused in `bwoc run`. The gate still closes once content from outside reaches the session, and a command there cannot write `.bwoc/` or `config.manifest.json`. Linux only for the named tools. Without the file nothing changes. See HARNESS, "Unattended directories".
+
+### Security
+
+- **A sandboxed command can no longer truncate files outside the working directory.** On Linux the jail covered writing but not `truncate(2)`, so a command could empty any file the user owns. It needs kernel 6.2 or later; older kernels keep the previous behaviour.
+
 ### Fixed
 
 - **A streamed reply no longer ends with "SSE parse error" by chance.** The OpenAI-compatible client read each network chunk on its own, so a line split across two chunks failed the turn. Lines are now joined first. A Thai or other multi-byte character split the same way no longer turns into `�`, with Anthropic models too.

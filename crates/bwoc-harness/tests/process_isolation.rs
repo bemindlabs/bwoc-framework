@@ -72,6 +72,7 @@ fn inv(tool_name: &str, args_json: &str, workdir: &Path, confine: bool) -> ToolI
         args_json: args_json.to_string(),
         workdir: workdir.to_path_buf(),
         confine,
+        seal_control_plane: false,
     }
 }
 
@@ -388,4 +389,26 @@ fn baseline_fresh_static_memory_each_child() {
         b.static_probe, 0,
         "baseline: second child must ALSO see fresh static memory"
     );
+}
+
+/// `truncate(2)` takes a path, not an open file, so the jail's write right does
+/// not cover it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_command_cannot_truncate_a_file_outside_the_worktree() {
+    let _serial = serial();
+    let (wd, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (inside, outside) = (wd.path().join("in.txt"), other.path().join("out.txt"));
+    std::fs::write(&inside, "inside").unwrap();
+    std::fs::write(&outside, "outside").unwrap();
+    for file in [&inside, &outside] {
+        let command = format!(
+            "python3 -I -c 'import os; os.truncate(\"{}\", 0)'",
+            file.display()
+        );
+        let args = serde_json::json!({ "command": command }).to_string();
+        run_isolated(&harness_bin(), &inv("run_command", &args, wd.path(), true)).unwrap();
+    }
+    assert_eq!(std::fs::read_to_string(&inside).unwrap(), "");
+    assert_eq!(std::fs::read_to_string(&outside).unwrap(), "outside");
 }

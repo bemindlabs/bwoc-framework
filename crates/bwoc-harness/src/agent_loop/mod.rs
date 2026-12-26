@@ -411,7 +411,7 @@ pub async fn run_loop(
         // Reseed the trust latch from the checkpoint (C1: survives reload). Even
         // if a legacy checkpoint defaults this to `false`, the per-turn scan of
         // the replayed `history` below re-latches if the taint is still present.
-        session_trust = SessionTrust::from_latched(state.untrusted_seen);
+        session_trust = SessionTrust::from_latched(state.untrusted_seen, state.outside_seen);
         // Continue the per-run budget (HV2-6) rather than resetting it — a
         // resume must not grant a fresh allowance.
         total_tokens = state.total_tokens;
@@ -581,7 +581,7 @@ pub async fn run_loop(
                     token_pressure_switches,
                     &active_model,
                     &ctx.workdir,
-                    session_trust.latched(),
+                    session_trust,
                     total_tokens,
                 );
                 return Err(e);
@@ -653,7 +653,7 @@ pub async fn run_loop(
                     token_pressure_switches,
                     &active_model,
                     &ctx.workdir,
-                    session_trust.latched(),
+                    session_trust,
                     total_tokens,
                 );
                 continue;
@@ -730,9 +730,10 @@ pub async fn run_loop(
         // and derive the turn's trust verdict. `history` already carries the
         // just-appended assistant(tool_calls) message; the scan keys on genuine
         // ingress principals, so that assistant turn does not affect the verdict.
-        let turn_trust = session_trust.observe(&history);
+        session_trust.observe(&history);
 
-        let results = execute_tool_calls(&tool_calls, &registry, &ctx, &config, turn_trust).await;
+        let results =
+            execute_tool_calls(&tool_calls, &registry, &ctx, &config, session_trust).await;
 
         // Count denials from the safety pipeline. Capability-gate refusals are
         // tallied separately (C4) and are mutually exclusive with `denials`.
@@ -748,14 +749,16 @@ pub async fn run_loop(
             } else if result.denied {
                 tb.denials += 1;
             }
-            history.push(
+            history.push(if result.denied {
+                ChatMessage::refused_call(result.call_id.clone(), result.content.clone())
+            } else {
                 ChatMessage::tool_result(
                     result.call_id.clone(),
                     result.tool_name.clone(),
                     result.content.clone(),
                 )
-                .with_images(result.images.clone()),
-            );
+                .with_images(result.images.clone())
+            });
         }
 
         let m = tb.finish();
@@ -772,7 +775,7 @@ pub async fn run_loop(
             token_pressure_switches,
             &active_model,
             &ctx.workdir,
-            session_trust.latched(),
+            session_trust,
             total_tokens,
         );
         // Continue to next turn.
@@ -796,7 +799,7 @@ fn persist_checkpoint(
     token_pressure_switches: u32,
     active_model: &str,
     workdir: &std::path::Path,
-    untrusted_seen: bool,
+    trust: SessionTrust,
     total_tokens: u64,
 ) {
     let Some(cfg) = checkpoint else { return };
@@ -811,7 +814,8 @@ fn persist_checkpoint(
         // Canonical so the resume guard compares stable absolute paths.
         workdir: std::fs::canonicalize(workdir).unwrap_or_else(|_| workdir.to_path_buf()),
         // Phase 5 t2 — persist the monotonic trust latch across reload.
-        untrusted_seen,
+        untrusted_seen: trust.latched(),
+        outside_seen: trust.outside(),
         total_tokens,
     };
     if let Err(e) = cfg.save(&state) {
@@ -840,7 +844,6 @@ mod tests {
     use crate::telemetry::Telemetry;
     use crate::tools::registry::default_registry;
     use async_trait::async_trait;
-    use bwoc_core::trust::TrustLevel;
     use futures_util::Stream;
     use std::pin::Pin;
     use std::sync::Mutex;
@@ -2443,6 +2446,7 @@ mod tests {
             active_model: "mock".to_string(),
             workdir: std::path::PathBuf::new(), // empty → resume guard skipped
             untrusted_seen: false,
+            outside_seen: false,
             total_tokens: 0,
         };
         let ckpt = CheckpointConfig {
@@ -2506,6 +2510,7 @@ mod tests {
             // A different worktree than `ctx` → must be refused.
             workdir: tmp.path().join("some-other-worktree"),
             untrusted_seen: false,
+            outside_seen: false,
             total_tokens: 0,
         };
         let mut config = test_config(20);
@@ -2752,7 +2757,7 @@ mod tests {
         ];
 
         let results =
-            execute_tool_calls(&calls, &registry, &ctx, &config, TrustLevel::Trusted).await;
+            execute_tool_calls(&calls, &registry, &ctx, &config, SessionTrust::default()).await;
 
         assert_eq!(results.len(), 3);
         // Order preserved: result[i] corresponds to calls[i].
@@ -2871,6 +2876,7 @@ mod tests {
             active_model: "mock".to_string(),
             workdir: std::path::PathBuf::new(),
             untrusted_seen: false,
+            outside_seen: false,
             total_tokens: 95,
         };
         let mut config = test_config(5);

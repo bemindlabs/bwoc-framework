@@ -59,12 +59,21 @@ pub struct RunState {
     /// the taint.
     #[serde(default)]
     pub untrusted_seen: bool,
+    /// Whether any of that came from beyond the agent's own local tools
+    /// ([`crate::session_trust::SessionTrust::outside`]). A checkpoint written
+    /// before this field existed reads as `true`, the strict value.
+    #[serde(default = "outside_unless_stated")]
+    pub outside_seen: bool,
     /// Cumulative tokens (prompt + completion) spent so far — the HV2-6 budget
     /// counter. Persisted so a `--resume` continues the same per-run budget
     /// instead of starting a fresh one. `serde(default)` → `0` on checkpoints
     /// written before this field existed.
     #[serde(default)]
     pub total_tokens: u64,
+}
+
+fn outside_unless_stated() -> bool {
+    true
 }
 
 impl RunState {
@@ -248,6 +257,7 @@ mod tests {
             active_model: "mock".to_string(),
             workdir: PathBuf::from("/tmp/bwoc-wt"),
             untrusted_seen: false,
+            outside_seen: false,
             total_tokens: 0,
         }
     }
@@ -331,6 +341,7 @@ mod tests {
             "compactions":0,"token_pressure_switches":0,"active_model":"m"}"#;
         let parsed: RunState = serde_json::from_str(legacy).unwrap();
         assert!(!parsed.untrusted_seen);
+        assert!(parsed.outside_seen, "a legacy checkpoint reads strict");
     }
 
     #[test]

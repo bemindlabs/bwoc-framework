@@ -673,6 +673,9 @@ async fn run() -> HarnessResult<()> {
         policy = bwoc_harness::workdir_trust::tighten(policy, &Policy::default());
     }
 
+    let ctx =
+        ctx.with_sealed_control_plane(apply_unattended(&mut policy, &workdir, args.unrestricted));
+
     // Human-in-the-loop approval console (opt-in). Only meaningful without a TTY
     // (with one, `ask` prompts on stdin as before); attaching it is harmless
     // otherwise since the channel is consulted only on the non-TTY `ask` path.
@@ -1275,6 +1278,7 @@ fn run_one_skill(
             args_json: json,
             workdir: workdir.to_path_buf(),
             confine: true,
+            seal_control_plane: false,
         };
         let program = std::env::current_exe()
             .map_err(|e| HarnessError::Other(format!("locating this binary: {e}")))?;
@@ -1744,6 +1748,7 @@ async fn run_chat_mode(
         eprintln!("{}", bwoc_harness::workdir_trust::notice(what, workdir));
         policy = bwoc_harness::workdir_trust::tighten(policy, &chat_default_policy());
     }
+    let sealed = apply_unattended(&mut policy, workdir, args.unrestricted);
 
     // Tool registry + context, same as run(), including `--mcp` / `--mcp-http`
     // servers. Status goes to stderr: stdout is the chat_proto stream.
@@ -1772,7 +1777,8 @@ async fn run_chat_mode(
     } else {
         ToolContext::new(workdir)
     }
-    .with_memory_dir(memory_dir.clone());
+    .with_memory_dir(memory_dir.clone())
+    .with_sealed_control_plane(sealed);
 
     // Context budget from the real window: `--max-context`, else what the
     // provider reports, else a known backend window, else the default.
@@ -1822,6 +1828,34 @@ async fn run_chat_mode(
     }
 
     outcome
+}
+
+/// Apply the operator's `~/.bwoc/unattended.toml` to `policy`; `true` when this
+/// directory is on it. `--unrestricted` keeps the prompts: it lifts the sandbox
+/// that running without them depends on.
+fn apply_unattended(policy: &mut Policy, workdir: &Path, unrestricted: bool) -> bool {
+    let tools = match bwoc_core::workdir_trust::unattended_tools(workdir) {
+        Ok(Some(tools)) => tools,
+        Ok(None) => return false,
+        Err(e) => {
+            eprintln!("[bwoc-harness] warning: {e}; approvals are asked for as usual");
+            return false;
+        }
+    };
+    if unrestricted {
+        eprintln!("[bwoc-harness] warning: --unrestricted: approvals are asked for as usual");
+        return false;
+    }
+    eprintln!(
+        "[bwoc-harness] unattended: no approval prompts here; gated tools allowed: {}",
+        if tools.is_empty() {
+            "none".to_string()
+        } else {
+            tools.join(", ")
+        }
+    );
+    policy.unattended = Some(tools);
+    true
 }
 
 /// The fallback permission policy for `--chat` when the workdir has no

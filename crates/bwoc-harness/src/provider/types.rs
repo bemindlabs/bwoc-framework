@@ -70,6 +70,10 @@ pub struct ImageBlock {
     pub data: String,
 }
 
+/// The name a refused call's result is recorded under. Not a valid tool name,
+/// so no tool can claim it.
+pub(crate) const REFUSED_CALL: &str = "(refused)";
+
 impl ChatMessage {
     /// Construct a system message — the agent's own constitution
     /// ([`Principal::SelfAgent`], Trusted). This is the *only* constructor that
@@ -100,7 +104,11 @@ impl ChatMessage {
     /// ([`Principal::carries_untrusted_taint`]); a clean one does not. This is
     /// the only constructor producing a non-`SelfAgent` `System` message — the
     /// reason the t3 invariant is `SelfAgent ⇒ System` (one-way), not `⇔`.
-    pub fn summary(content: impl Into<String>, folded_untrusted: bool) -> Self {
+    pub fn summary(
+        content: impl Into<String>,
+        folded_untrusted: bool,
+        folded_outside: bool,
+    ) -> Self {
         Self {
             role: Role::System,
             thinking_blocks: None,
@@ -111,6 +119,7 @@ impl ChatMessage {
             name: None,
             principal: Principal::Summary {
                 tainted: folded_untrusted,
+                outside: folded_outside,
             },
         }
     }
@@ -307,6 +316,13 @@ impl ChatMessage {
                 name: tool_name.into(),
             },
         }
+    }
+
+    /// The result of a call that was refused and never ran. The text is the
+    /// harness's own, so it is recorded under [`REFUSED_CALL`] rather than the
+    /// tool's name: a refused `webfetch` fetched nothing.
+    pub fn refused_call(tool_call_id: impl Into<String>, reason: impl Into<String>) -> Self {
+        Self::tool_result(tool_call_id, REFUSED_CALL, reason)
     }
 
     /// Attach Anthropic extended-thinking blocks to an assistant message so the
@@ -643,8 +659,8 @@ mod trust_tests {
                 "tg",
             ),
             // t3: a summary wears System + Summary (both taint flags).
-            ChatMessage::summary("clean fold", false),
-            ChatMessage::summary("dirty fold", true),
+            ChatMessage::summary("clean fold", false, false),
+            ChatMessage::summary("dirty fold", true, true),
         ];
         for m in &msgs {
             assert!(invariant_holds(m), "invariant broken by {:?}", m.role);
@@ -656,17 +672,20 @@ mod trust_tests {
         // The relaxed t3 invariant in action: a summary is a System message that
         // is NOT the constitution, and its trust follows its taint flag for the
         // scan while staying fail-closed Untrusted at the trust() boundary.
-        let dirty = ChatMessage::summary("folded untrusted window", true);
+        let dirty = ChatMessage::summary("folded untrusted window", true, true);
         assert_eq!(dirty.role, Role::System);
         assert!(matches!(
             dirty.principal(),
-            Principal::Summary { tainted: true }
+            Principal::Summary {
+                tainted: true,
+                outside: true
+            }
         ));
         assert_ne!(*dirty.principal(), Principal::SelfAgent);
         assert_eq!(dirty.trust(), TrustLevel::Untrusted);
         assert!(invariant_holds(&dirty));
 
-        let clean = ChatMessage::summary("folded trusted-only window", false);
+        let clean = ChatMessage::summary("folded trusted-only window", false, false);
         // Even a clean summary is never Trusted (forge-proof), but it carries no
         // taint for the scan.
         assert_eq!(clean.trust(), TrustLevel::Untrusted);
