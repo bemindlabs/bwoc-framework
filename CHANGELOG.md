@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A streamed reply no longer ends with "SSE parse error" by chance.** The OpenAI-compatible client read each network chunk on its own, so a line split across two chunks failed the turn. Lines are now joined first. A Thai or other multi-byte character split the same way no longer turns into `�`, with Anthropic models too.
+
 ## [v2026.12.26-1] — 2026-12-26 — 4.2.0
 
 **A shell line in the session, and one palette** — `!` runs a command without leaving the chat, and the CLI, both terminal UIs and the site now share one set of colours.
