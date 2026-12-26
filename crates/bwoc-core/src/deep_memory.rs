@@ -25,6 +25,9 @@
 //! <cmd> search "<query>" --by <id> --scope <scope>
 //! ```
 //!
+//! A backend that stores scopes must leave `personal` out of `wake-up`, and out
+//! of `search` unless `--scope personal` is given: both answers reach a model.
+//!
 //! ## Testability seam
 //!
 //! [`ShellDeepMemory`] accepts an injectable `runner` — a `fn(&str, &[&str])
@@ -85,7 +88,7 @@ pub trait DeepMemory {
 ///
 /// `team` is the default: what an agent learns in a team's service is shared
 /// with that team. `participant` belongs to one participant; `personal` is a
-/// person's own note and is served only with their per-instance approval.
+/// person's own note, returned only to a search that names the scope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MemoryScope {

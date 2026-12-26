@@ -209,9 +209,13 @@ impl Client {
         let mut buf: Vec<u8> = Vec::new();
         let mut chunk = [0u8; 8192];
         loop {
-            stream
-                .set_read_timeout(Some(remaining(self.deadline)?))
-                .ok()?;
+            match stream.set_read_timeout(Some(remaining(self.deadline)?)) {
+                Ok(()) => {}
+                // macOS answers EINVAL once the peer has closed. Its reply may
+                // already be in our buffer, and a read can no longer block.
+                Err(e) if e.kind() == std::io::ErrorKind::InvalidInput => {}
+                Err(_) => return None,
+            }
             let n = stream.read(&mut chunk).ok()?;
             if n == 0 {
                 return None; // closed before a full line
