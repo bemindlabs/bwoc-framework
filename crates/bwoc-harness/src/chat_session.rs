@@ -1107,13 +1107,13 @@ where
         history.push(message);
         // Fold this step's history into the trust latch before dispatch, exactly
         // where `run_loop` does.
-        let turn_trust = session_trust.observe(history);
+        session_trust.observe(history);
         for call in &tool_calls {
-            let (result, images) = dispatch_call(
+            let (result, images, ran) = dispatch_call(
                 registry,
                 ctx,
                 config,
-                turn_trust,
+                *session_trust,
                 call,
                 lines,
                 pending,
@@ -1123,10 +1123,12 @@ where
                 edits,
             )
             .await?;
-            history.push(
+            history.push(if ran {
                 ChatMessage::tool_result(call.id.clone(), call.function.name.clone(), result)
-                    .with_images(images),
-            );
+                    .with_images(images)
+            } else {
+                ChatMessage::refused_call(call.id.clone(), result)
+            });
         }
         // A `Cancel` that arrived while the provider streamed (or during a
         // permission prompt) stops the turn here: every tool_call in this batch
@@ -1156,17 +1158,18 @@ where
 /// capability-gate refusal, go to the operator as a
 /// [`ChatEvent::PermissionRequest`]. A gated call can only run on an explicit
 /// approval — no session mode and no `allow` rule approves it silently. With no
-/// operator (`headless`) the gate denies exactly as in batch.
+/// operator (`headless`, or a directory listed in `~/.bwoc/unattended.toml`) the
+/// gate denies exactly as in batch, except for the tools that list names.
 ///
 /// Returns the tool-result text (a denial reason when blocked — fed back to the
-/// model like `run_loop` does, never a hard error) and any images the tool
-/// produced.
+/// model like `run_loop` does, never a hard error), any images the tool
+/// produced, and whether the call ran at all.
 #[allow(clippy::too_many_arguments)]
 async fn dispatch_call<R, W>(
     registry: &ToolRegistry,
     ctx: &ToolContext,
     config: &ChatConfig,
-    turn_trust: TrustLevel,
+    trust: SessionTrust,
     call: &ToolCall,
     lines: &mut Lines<R>,
     pending: &mut Pending,
@@ -1174,7 +1177,7 @@ async fn dispatch_call<R, W>(
     session_mode: &mut SessionMode,
     interjection: &mut Option<(String, bwoc_core::trust::Principal)>,
     edits: &mut crate::undo::Turn,
-) -> HarnessResult<(String, Vec<ImageBlock>)>
+) -> HarnessResult<(String, Vec<ImageBlock>, bool)>
 where
     R: AsyncBufReadExt + Unpin,
     W: AsyncWriteExt + Unpin,
@@ -1182,10 +1185,18 @@ where
     let name = &call.function.name;
     let args = &call.function.arguments;
     let policy = &config.policy;
+    let turn_trust = trust.turn_trust();
+    // Nobody will answer a prompt: served, or listed by the operator.
+    let unattended = config.headless || policy.unattended.is_some();
 
     // ── Layer 0: Capability gate (Phase 5 t3) ────────────────────────────────
-    let gated = crate::policy::capability_gate(name, args, &ctx.workdir, turn_trust, None).err();
-    if let (Some(reason), true) = (&gated, config.headless) {
+    let gate_trust = if crate::policy::unattended_grant(policy, name, &trust) {
+        TrustLevel::Trusted
+    } else {
+        turn_trust
+    };
+    let gated = crate::policy::capability_gate(name, args, &ctx.workdir, gate_trust, None).err();
+    if let (Some(reason), true) = (&gated, unattended) {
         let msg = PolicyOutcome::CapabilityDenied {
             tool: name.clone(),
             reason: reason.clone(),
@@ -1193,7 +1204,7 @@ where
         .into_tool_result()
         .unwrap_or_else(|| "blocked".to_string());
         emit_tool_result(out, call, false, &msg).await?;
-        return Ok((msg, Vec::new()));
+        return Ok((msg, Vec::new(), false));
     }
 
     // ── Layer 1: Guardrails (non-overridable) ────────────────────────────────
@@ -1204,13 +1215,13 @@ where
             reason = violation.reason,
         );
         emit_tool_result(out, call, false, &msg).await?;
-        return Ok((msg, Vec::new()));
+        return Ok((msg, Vec::new(), false));
     }
 
     // ── Plan mode: refuse mutating tools before the permission gate ──────────
     if let Some(reason) = session_mode.plan_block(name) {
         emit_tool_result(out, call, false, &reason).await?;
-        return Ok((reason, Vec::new()));
+        return Ok((reason, Vec::new(), false));
     }
 
     // ── Layer 2: Permission ──────────────────────────────────────────────────
@@ -1227,7 +1238,7 @@ where
             permission::PermissionDecision::Allow => "DENIED by permission policy".to_string(),
         };
         emit_tool_result(out, call, false, &msg).await?;
-        return Ok((msg, Vec::new()));
+        return Ok((msg, Vec::new(), false));
     }
     // A session mode may auto-approve an `ask` (accept_edits for write/edit,
     // bypass for everything); it never approves a capability-gated call.
@@ -1251,7 +1262,7 @@ where
             PermissionOutcome::Deny => {
                 let msg = format!("DENIED by operator: `{name}` was declined");
                 emit_tool_result(out, call, false, &msg).await?;
-                return Ok((msg, Vec::new()));
+                return Ok((msg, Vec::new(), false));
             }
             PermissionOutcome::DenyWithUserText { text, principal } => {
                 // The operator typed a message instead of answering: deny the
@@ -1263,7 +1274,7 @@ where
                      instead — handling it as the next turn)"
                 );
                 emit_tool_result(out, call, false, &msg).await?;
-                return Ok((msg, Vec::new()));
+                return Ok((msg, Vec::new(), false));
             }
         }
     }
@@ -1294,7 +1305,7 @@ where
         let result = crate::tools::registry::dispatch_rich(registry, name, args, ctx).await;
         let ok = !result.content.starts_with("error:");
         emit_tool_result(out, call, ok, &result.content).await?;
-        return Ok((result.content, result.images));
+        return Ok((result.content, result.images, true));
     }
     let os_sandbox = crate::sandbox::make_os_sandbox(&ctx.workdir);
     let result = crate::turn_executor::execute_proceeded(
@@ -1317,7 +1328,7 @@ where
     if ok && let (Some(path), Some(before_text)) = (&diff_target, &before_text) {
         record_edit(edits, path, before_text, ctx);
     }
-    Ok((result.content, result.images))
+    Ok((result.content, result.images, !result.denied))
 }
 
 /// The outcome of a blocking permission read.
@@ -2876,6 +2887,66 @@ mod tests {
             "bypass must not auto-approve a gated call: {events:?}"
         );
         assert!(!tmp.path().join("pwned").exists());
+    }
+
+    /// A session in an unattended directory: read a file, then try to run a
+    /// command. `principal` is who sent the message.
+    #[cfg(target_os = "linux")]
+    async fn unattended(
+        policy: Policy,
+        listed: &[&str],
+        principal: &str,
+    ) -> (Vec<ChatEvent>, bool) {
+        let tmp = TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("a.txt"), "text").unwrap();
+        let provider = Arc::new(MockProvider::new(vec![
+            tool_call_response("read_file", r#"{"path":"a.txt"}"#),
+            tool_call_response("run_command", r#"{"command":"touch ran"}"#),
+            final_response("ok"),
+        ]));
+        let policy = Policy {
+            unattended: Some(listed.iter().map(|t| t.to_string()).collect()),
+            ..policy
+        };
+        let stdin = format!(
+            "{{\"type\":\"user\",\"text\":\"go\",\"principal\":{{\"kind\":\"{principal}\"}}}}\n\
+             {{\"type\":\"quit\"}}\n"
+        );
+        let events = drive_events(provider, config(policy), &stdin, tmp.path()).await;
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, ChatEvent::PermissionRequest { .. })),
+            "an unattended session must never prompt: {events:?}"
+        );
+        (events, tmp.path().join("ran").exists())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn an_unattended_session_runs_what_the_operator_listed_and_never_prompts() {
+        let (events, ran) = unattended(allow_all(), &["run_command"], "local_operator").await;
+        assert!(ran, "{events:?}");
+        let (_, ran) = unattended(allow_all(), &[], "local_operator").await;
+        assert!(!ran, "a gated tool that is not listed is refused");
+        let (_, ran) = unattended(allow_all(), &["run_command"], "unknown").await;
+        assert!(!ran, "a sender who is not the operator closes the gate");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn an_unattended_ask_is_a_denial() {
+        let mut policy = allow_all();
+        policy.tools.insert("run_command".into(), Mode::Ask);
+        let (events, ran) = unattended(policy, &["run_command"], "local_operator").await;
+        assert!(!ran);
+        assert!(
+            events.iter().any(|e| matches!(
+                e,
+                ChatEvent::ToolResult { ok: false, output, .. } if output.contains("unattended")
+            )),
+            "{events:?}"
+        );
     }
 
     #[tokio::test]

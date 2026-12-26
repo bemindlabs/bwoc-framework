@@ -152,6 +152,11 @@ pub struct Policy {
     /// operator-approved allow — it never weakens a deny.
     pub session_grants:
         std::sync::Arc<std::sync::Mutex<std::collections::HashSet<(String, String)>>>,
+    /// `Some` when the operator listed the directory in `~/.bwoc/unattended.toml`:
+    /// nobody will answer, so an `ask` is a denial. The names are the gated tools
+    /// that may run on local taint ([`super::unattended_grant`]). Never read from
+    /// `harness-policy.toml`, which the agent's own directory holds.
+    pub unattended: Option<Vec<String>>,
 }
 
 impl Policy {
@@ -194,6 +199,7 @@ impl Default for Policy {
             session_grants: std::sync::Arc::new(std::sync::Mutex::new(
                 std::collections::HashSet::new(),
             )),
+            unattended: None,
         }
     }
 }
@@ -356,8 +362,24 @@ pub fn resolve_effective_mode(policy: &Policy, tool_name: &str, arguments_json: 
 /// capability gate (`computer` is `Gated`) and the t30 ambient-backend refusal.
 pub const ASK_BY_DEFAULT_TOOLS: &[&str] = &["computer"];
 
-/// Resolve the effective mode without applying `ask` logic.
+/// Resolve the effective mode without applying `ask` logic. In an unattended
+/// directory `ask` has nobody to go to, so it is a denial.
 fn resolve_mode(policy: &Policy, tool_name: &str, arguments_json: &str) -> ResolvedMode {
+    let resolved = resolve_declared_mode(policy, tool_name, arguments_json);
+    if policy.unattended.is_some() && resolved.mode == Mode::Ask {
+        return ResolvedMode {
+            mode: Mode::Deny,
+            reason: Some(format!(
+                "`{tool_name}` needs an approval and this directory is unattended, so \
+                 nobody can give one. Work without it."
+            )),
+        };
+    }
+    resolved
+}
+
+/// The mode the policy itself declares for a call.
+fn resolve_declared_mode(policy: &Policy, tool_name: &str, arguments_json: &str) -> ResolvedMode {
     // 1. Per-tool override.
     if let Some(m) = policy.tools.get(tool_name) {
         return ResolvedMode {

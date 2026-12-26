@@ -18,6 +18,7 @@ fn run(script: &str, files: FileAccess, timeout_secs: u64, workdir: &Path) -> St
         args_json: r#"{"q":"$(id); `id`"}"#.into(),
         workdir: workdir.to_path_buf(),
         confine: true,
+        seal_control_plane: false,
     };
     run_skill_isolated(Path::new(env!("CARGO_BIN_EXE_bwoc-harness")), &inv, &skill)
         .map(|o| o.content)

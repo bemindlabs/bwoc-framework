@@ -678,6 +678,9 @@ pub async fn execute_proceeded(
             args_json: args_json.to_string(),
             workdir: ctx.workdir.clone(),
             confine: ctx.confine,
+            // The file-writing tools were checked against the control plane by
+            // the gate, and must still be able to create a top-level file.
+            seal_control_plane: ctx.seal_control_plane && !crate::policy::writes_files(tool_name),
         };
         let out = execute_via_isolated_process(inv, skill).await;
         ExecOutcome {
@@ -755,6 +758,8 @@ pub struct ToolInvocation {
     pub args_json: String,
     pub workdir: PathBuf,
     pub confine: bool,
+    /// See [`ToolContext::seal_control_plane`].
+    pub seal_control_plane: bool,
 }
 
 /// What the parent observed about one isolated execution. The diagnostic fields
@@ -852,6 +857,7 @@ pub fn run_isolated_selftest(program: &Path, workdir: &Path) -> std::io::Result<
         args_json: "{}".to_string(),
         workdir: workdir.to_path_buf(),
         confine: true,
+        seal_control_plane: false,
     };
     roundtrip(program, &inv, None, true, ForgeMode::Valid)
 }
@@ -911,7 +917,10 @@ fn roundtrip(
         Some(s) if s.files == FileAccess::None => &tmp_path,
         _ => &inv.workdir,
     };
-    let jail_spec = JailSpec::executor(workdir, &tmp_path, program);
+    let mut jail_spec = JailSpec::executor(workdir, &tmp_path, program);
+    if inv.seal_control_plane && workdir == &inv.workdir {
+        jail_spec = jail_spec.seal_control_plane(workdir);
+    }
 
     // Prepare the platform jail. Linux: a Landlock ruleset built in the PARENT
     // (only the restrict syscall runs post-fork — async-signal-safe). macOS: a
@@ -963,6 +972,13 @@ fn roundtrip(
     if skill.is_some() && jail_status == JailStatus::Unavailable {
         return Err(std::io::Error::other(
             "this system cannot jail the process, so the skill was not run",
+        ));
+    }
+
+    // The seal exists only in the jail: no jail, no unattended command.
+    if inv.seal_control_plane && jail_status == JailStatus::Unavailable {
+        return Err(std::io::Error::other(
+            "this system cannot jail the process, so nothing runs unattended",
         ));
     }
 

@@ -116,16 +116,16 @@ impl OsSandbox for LandlockSandbox {
         // Restrict all write-family operations; read + exec stay unrestricted
         // so tools can inspect files anywhere. Write is allowed beneath the
         // worktree root (recursive).
-        let abi = LandlockABI::V1;
+        let write = AccessFs::from_write(LandlockABI::V1) | AccessFs::Truncate;
         let built = (|| -> Result<_, String> {
             let path_fd =
                 PathFd::new(&self.worktree_root).map_err(|e| format!("open worktree: {e}"))?;
             Ruleset::default()
-                .handle_access(AccessFs::from_write(abi))
+                .handle_access(write)
                 .map_err(|e| e.to_string())?
                 .create()
                 .map_err(|e| e.to_string())?
-                .add_rule(PathBeneath::new(path_fd, AccessFs::from_write(abi)))
+                .add_rule(PathBeneath::new(path_fd, write))
                 .map_err(|e| e.to_string())
         })();
         let ruleset = match built {
