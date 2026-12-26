@@ -176,32 +176,7 @@ pub fn load_config(path: &Path) -> Result<Option<RuntimeLayer>, RuntimeError> {
     }
 }
 
-/// The nearest ancestor of `start` (inclusive) holding a `.git` entry.
-pub fn find_git_root(start: &Path) -> Option<PathBuf> {
-    start
-        .ancestors()
-        .find(|d| d.join(".git").exists())
-        .map(Path::to_path_buf)
-}
-
-/// `.bwoc/config.toml` in `cwd` or an ancestor up to the git root. Outside a
-/// git repository only `cwd` itself is checked, so a stray file higher up the
-/// tree never configures an unrelated directory.
-pub fn find_project_config(cwd: &Path) -> Option<PathBuf> {
-    let stop = find_git_root(cwd);
-    for dir in cwd.ancestors() {
-        let candidate = dir.join(".bwoc").join("config.toml");
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-        match &stop {
-            Some(root) if dir == root => break,
-            None => break,
-            _ => {}
-        }
-    }
-    None
-}
+pub use bwoc_core::trusted_values::find_project_config;
 
 pub fn env_layer(getenv: &dyn Fn(&str) -> Option<String>) -> RuntimeLayer {
     RuntimeLayer {
@@ -228,9 +203,11 @@ pub fn gather_layers(
             // The endpoint is where the API key and the conversation go, so a
             // repository may not choose it until the operator trusts it. The
             // user's own config is not a repository's.
-            if user_config != Some(p.as_path()) && layer.endpoint.is_some() && !trusted(cwd) {
-                layer.endpoint = None;
-                eprintln!("bwoc: warning: {}", untrusted_endpoint(p, cwd));
+            if user_config != Some(p.as_path()) {
+                if let Some(Err(why)) = layer.endpoint.as_deref().map(|u| allowed(p, cwd, u)) {
+                    layer.endpoint = None;
+                    eprintln!("bwoc: warning: {why}");
+                }
             }
             layers.push(layer);
         }
@@ -252,6 +229,17 @@ fn trusted(cwd: &Path) -> bool {
         return true;
     }
     bwoc_core::workdir_trust::is_trusted(cwd)
+}
+
+/// May this project's config send requests, and the API key, to `url`?
+fn allowed(config: &Path, cwd: &Path, url: &str) -> Result<(), String> {
+    if !trusted(cwd) {
+        return Err(untrusted_endpoint(config, cwd));
+    }
+    if bwoc_core::workdir_trust::is_loopback_url(url) {
+        return Ok(());
+    }
+    bwoc_core::trusted_values::check(cwd, bwoc_core::trusted_values::ENDPOINT, Some(url))
 }
 
 fn untrusted_endpoint(config: &Path, cwd: &Path) -> String {

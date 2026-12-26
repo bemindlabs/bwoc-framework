@@ -22,5 +22,6 @@ pub mod skill_trust;
 pub mod team;
 pub mod time;
 pub mod trust;
+pub mod trusted_values;
 pub mod workdir_trust;
 pub mod workspace;

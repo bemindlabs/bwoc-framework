@@ -438,6 +438,7 @@ async fn run() -> HarnessResult<()> {
         // call surface the error.
         args.workdir.clone()
     });
+    bwoc_harness::workdir_trust::record_values(&workdir);
 
     // ── Interactive chat session (PR1 of the chat TUI) ────────────────────
     // stdout must carry ONLY the JSON-line event stream, so this path runs

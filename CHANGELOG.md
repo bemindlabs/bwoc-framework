@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Security
+
+- **A trusted directory cannot change what runs outside the sandbox.** Trusting a directory lets its `deepMemoryCmd` run and its `baseUrl` and project `endpoint` receive the provider key. Those are values in its own files, and a command an agent ran there could edit them for the next session. The harness now records them in `~/.bwoc/trusted-values.jsonl` when a session first starts there, with the content of any program in the directory that they run, and a value that changed is not used until you accept it. The first session after upgrading records what is there, so look at those values once.
+- **`bwoc connect` no longer runs any program an agent's manifest names.** With `"backend": "cli"`, a `cliCmd` other than `claude` or `codex` now needs the directory, or its workspace, to be trusted, and is recorded like the others.
+
+### Added
+
+- **`bwoc workspace trust [PATH]`** trusts a directory and accepts what its files name now, showing each value that changed. Before, trusting meant editing `~/.bwoc/trusted-dirs` by hand; that still works.
+
 ## [v2026.12.26-2] — 2026-12-26 — 4.3.0
 
 **Agents that work with nobody at the keyboard, and a sandbox fix** — a directory you list runs without approval prompts. Upgrade on Linux: a sandboxed command could empty files outside its working directory.

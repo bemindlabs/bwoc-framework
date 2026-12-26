@@ -2487,6 +2487,11 @@ enum WorkspaceCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Trust a directory, and accept the programs and addresses its files name now.
+    Trust {
+        /// Workspace, agent or project directory. Defaults to current directory.
+        path: Option<PathBuf>,
+    },
 }
 
 #[derive(Args, Debug)]
@@ -3006,6 +3011,7 @@ fn main() -> ExitCode {
                 WorkspaceCommand::Prune { path, apply, json } => {
                     workspace::run_prune(workspace::PruneArgs { path, apply, json })
                 }
+                WorkspaceCommand::Trust { path } => workspace::run_trust(path),
             };
             ExitCode::from(u8::try_from(code).unwrap_or(1))
         }
