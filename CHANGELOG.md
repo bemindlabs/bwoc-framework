@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Fixed
 
 - **`bwoc team say` works.** In 4.0.0 it looked for the team in the wrong place (`.bwoc/teams/<id>/team.toml` instead of `.bwoc/teams/<id>.toml`) and answered `no team` for every team. It now loads the team the way every other team command does, which also refuses an id that is not a plain name, and `--json` escapes the name.
+- **`bwoc skill run` fails when the skill fails.** In 4.0.0 a skill that exited non-zero or timed out still ended in exit code 0 with the failure on stdout, so a script could not tell it from success. It now exits 1, prints the reason on stderr and leaves stdout empty.
 - `bwoc doctor` no longer says a vendor-CLI agent will "be a violation in 4.0.0": 4.0.0 shipped and the runtime rule applies to skills, so the agent-backend warning says what it is — an agent with no BWOC runtime.
 - **`--lead-depth` finishes what it starts.** In 4.0.0 the lead did not wait for tasks a worker handed back: it stopped when its own list was drained and cancelled them, or hung when a worker handed back more than the queue could hold. The lead now runs them itself: it waits for each, sends it through the same reviewer gate, counts it in the summary and toward `--max-tasks`, and removes its worktree. A handed-back id that is already in use is skipped; before, it deleted the worktree of the task using it.
 

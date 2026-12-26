@@ -120,7 +120,7 @@ prose beside them. Edit the script and the entry stops matching; the loader refu
 the line to add. `bwoc skill untrust <name|dir>` removes it. `BWOC_TRUST_SKILL=1` widens trust for one
 process, which is how CI and the eval fixtures run.
 
-`bwoc skill run <name|dir>` makes one call without a model: it loads the skill the same way a turn does and runs the script in the same isolated child, so what it prints is what the skill will do — a script that needs the network or the worktree fails here exactly as it would there. Arguments are the JSON document on stdin, or `--args`.
+`bwoc skill run <name|dir>` makes one call without a model: it loads the skill the same way a turn does and runs the script in the same isolated child, so what it prints is what the skill will do — a script that needs the network or the worktree fails here exactly as it would there. When the skill fails, the command exits non-zero, with the reason on stderr and nothing on stdout. Arguments are the JSON document on stdin, or `--args`.
 
 A skill that names operations in `[contract].exposes` but has no `[runtime]` is a **document** claiming work: `bwoc check` calls it a **violation** (4.0.0). Write the program and declare it, or stop claiming the operations — `bwoc migrate <workspace> --to 4` writes a stub you can replace.
 
