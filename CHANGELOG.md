@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- **`!` runs a shell command inside the chat TUI.** A line that starts with `!` is handed to the operator's own shell in the working directory, with the terminal returned to the command — so something that prompts, such as `gcloud auth login`, `ssh` or an editor, works — and the transcript keeps one line with its exit status. It is the operator's line, not the agent's: it runs outside the permission policy and the sandbox, and the model never sees it.
+
 ## [v2026.12.26-0] — 2026-12-26 — 4.1.0
 
 **A memory knows who spoke, and a decision knows what it rests on** — Phase 9's first three items, plus the release after 4.0.0 that makes them usable.
