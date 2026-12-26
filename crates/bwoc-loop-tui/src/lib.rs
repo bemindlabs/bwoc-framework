@@ -158,16 +158,16 @@ fn tone(t: design::ColorToken) -> Color {
         return Color::Rgb(r, g, b);
     }
     match t.ansi {
-        Ansi::Black => tone(design::color::ON_ACCENT),
-        Ansi::Red => tone(design::color::DANGER),
-        Ansi::Green => tone(design::color::SUCCESS),
-        Ansi::Yellow => tone(design::color::WARNING),
+        Ansi::Black => Color::Black,
+        Ansi::Red => Color::Red,
+        Ansi::Green => Color::Green,
+        Ansi::Yellow => Color::Yellow,
         Ansi::Blue => Color::Blue,
-        Ansi::Magenta => tone(design::color::SECONDARY),
-        Ansi::Cyan => tone(design::color::ACCENT),
-        Ansi::Gray => tone(design::color::IDLE),
-        Ansi::DarkGray => tone(design::color::MUTED),
-        Ansi::White => tone(design::color::TEXT),
+        Ansi::Magenta => Color::Magenta,
+        Ansi::Cyan => Color::Cyan,
+        Ansi::Gray => Color::Gray,
+        Ansi::DarkGray => Color::DarkGray,
+        Ansi::White => Color::White,
     }
 }
 
