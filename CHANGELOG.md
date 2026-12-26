@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Fixed
 
+- **`bwoc team say` works.** In 4.0.0 it looked for the team in the wrong place (`.bwoc/teams/<id>/team.toml` instead of `.bwoc/teams/<id>.toml`) and answered `no team` for every team. It now loads the team the way every other team command does, which also refuses an id that is not a plain name, and `--json` escapes the name.
 - `bwoc doctor` no longer says a vendor-CLI agent will "be a violation in 4.0.0": 4.0.0 shipped and the runtime rule applies to skills, so the agent-backend warning says what it is — an agent with no BWOC runtime.
 
 ### Changed
