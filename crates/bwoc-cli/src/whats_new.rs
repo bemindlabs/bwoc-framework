@@ -8,6 +8,7 @@
 //! The `HEADLINE` version is derived from Cargo at compile time; update only
 //! its prose tagline + `HIGHLIGHTS` on each release that's worth shouting.
 
+use bwoc_core::design;
 use std::io::IsTerminal;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -83,9 +84,13 @@ pub fn notify_if_updated() {
 
     let tty = std::io::stderr().is_terminal();
     let (cyan, dim, reset) = if tty {
-        ("\x1b[1;36m", "\x1b[2m", "\x1b[0m")
+        (
+            design::color::ACCENT.fg_escape(true),
+            "\x1b[2m".to_string(),
+            "\x1b[0m".to_string(),
+        )
     } else {
-        ("", "", "")
+        (String::new(), String::new(), String::new())
     };
     eprintln!(
         "{cyan}✨ {HEADLINE}{reset}  {dim}(run `bwoc` for what's new · `BWOC_NO_WHATSNEW=1` to hush){reset}"

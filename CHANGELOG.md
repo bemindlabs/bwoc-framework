@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Changed
+
+- **One palette across the CLI and both terminal UIs.** `bwoc-core::design` now carries the colours of `bwoc.bemind.tech` — saffron `#f5a524` for what the operator acts on, lotus `#e879a8` for the second voice, run-green `#34d399` for health, warm off-white `#f4f1ea` for text, `#ff4038` for a refusal — and every consumer draws from it: the banner, `bwoc help`, the update and what's-new notices, `bwoc chat --tui`, `bwoc fleet` and `bwoc loop`. A terminal that advertises 24-bit colour (`COLORTERM=truecolor`/`24bit`, `TERM=*direct*`) gets the exact RGB; everywhere else the named ANSI colour keeps the hue and the user's theme decides the shade. `DESIGN.en.md` lists every token and the site value it comes from.
+
 ## [v2026.12.26-0] — 2026-12-26 — 4.1.0
 
 **A memory knows who spoke, and a decision knows what it rests on** — Phase 9's first three items, plus the release after 4.0.0 that makes them usable.
