@@ -97,7 +97,7 @@ Manifest values **must not** name a specific vendor, model, or backend CLI. A sk
 
 ## Runtime skills
 
-> [!warning] Prototype, opt-in, not the shipped default. `bwoc-harness --skill <dir>` is the only loader; nothing is discovered, and there is no remembered trust decision yet.
+> [!warning] Opt-in. `bwoc-harness --skill <dir>` and `bwoc skill run` are the only loaders: nothing is discovered, and a skill runs only if you trusted its exact content (below).
 
 A skill whose manifest has a `[runtime]` table becomes a callable tool named `skill__<name>`, with the manifest's `description` and the `input` schema as its parameters. The skill stops being prose an agent may read and becomes an operation the runtime exposes.
 

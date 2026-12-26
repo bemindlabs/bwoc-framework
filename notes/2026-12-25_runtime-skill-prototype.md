@@ -35,11 +35,11 @@ The first pass left the tool schema with one short example and no meaning for an
 | Model | Input | v0.1 | v0.2 |
 |---|---|---|---|
 | `deepseek-v4.1-flash` (cloud) | prose | 5/5, 100%, 74s | 3/3, 100%, 12s |
-| `qwen3-coder` 30B (CPU) | prose | 0/2, 38%, 381s | 0/2, 67%, 234s |
+| `qwen3-coder` 30B (CPU) | prose | 0/2, 38%, 381s | 0/2, 50%, 234s |
 | `qwen3-coder` 30B (CPU) | vectors | 2/2, 100%, 170s | 2/2, 100%, 240s |
 
 - P4's `AV:A` is now read correctly, and P3 holds. P1 regressed from 7.1 to 6.3, which `UI:R` or `AV:A` alone would each explain, so the misread moved rather than went away.
-- Two identical rounds per cell on the small model; the 67% is stable across both.
+- Two rounds per cell on the small model; both v0.2 prose rounds scored 50%. The share of *all* checks passed went the other way, 79% to 67%. *(Corrected 2026-12-26: the table showed that 67% as the exact-score share.)*
 - The metric text is worth keeping — it costs six lines and is the part a tool can enforce — but it does not make a 30B model read prose correctly. That reinforces the first-pass decision; it does not change it.
 
 ## Third pass — the same metric text, as markdown
@@ -50,12 +50,12 @@ The second pass could not say whether the gain came from the metric text or from
 |---|---|---|---|---|
 | `deepseek-v4.1-flash` (cloud) | prose | 3/5, 80%, 87s | 2/3, 92%, 31s | 3/3, 100%, 12s |
 | `deepseek-v4.1-flash` (cloud) | vectors | 4/5, 93%, 90s | 2/3, 100%, 35s | 5/5, 100%, 60s |
-| `qwen3-coder` 30B (CPU) | prose | 0/2, 25%, 297s | 0/6, two scored runs at 25% and 42% | 0/2, 38%, 381s |
+| `qwen3-coder` 30B (CPU) | prose | 0/2, 25%, 297s | 0/4: 25%, 0%, 25%, one harness error | 0/2, 38%, 381s |
 | `qwen3-coder` 30B (CPU) | vectors | 0/3, 0%, 322s | 0/2, 0%, 68s | 2/2, 100%, 170s |
 
-- **Large model: the text is the value.** With the metric meanings as prose it reaches the runtime arm's level on prose (92% against 100%, both at 2–3 rounds), so the first pass's "runtime beats md" was mostly md being under-informed, not markdown being the wrong medium.
+- **Large model: the text is the value.** With the metric meanings as prose it comes close to the runtime arm on prose (92% against 100%, 3 rounds each), so the first pass's "runtime beats md" was mostly md being under-informed, not markdown being the wrong medium.
 - One vectors round in that arm scored every finding right and still failed: it wrote `severity=High` for a 6.5, which is the mechanical label step, not the reading of the finding.
-- **Small model: text is not the value, shape is.** Six md-metrics runs produced two scored attempts (25% and 42%); three were malformed — the example ids `X1…X4` copied verbatim from the task prompt, and twice no file written at all — and one hit a harness error. Under the same conditions all four runtime runs were well formed. The tool constrains the output shape; a longer document does not.
+- **Small model: text is not the value, shape is.** Six md-metrics runs (4 prose, 2 vectors) produced two scored attempts, 25% each; three were malformed — the example ids `X1…X4` copied verbatim from the task prompt, and twice no file written at all — and one hit a harness error. Under the same conditions all four runtime runs were well formed. The tool constrains the output shape; a longer document does not.
 - The md-metrics arm is eleven lines longer than md, and the malformed runs are consistent with a 30B model with the task pushed further into a long prompt. Small n: treat the local column as a direction, not a rate.
 
 ## Decisions

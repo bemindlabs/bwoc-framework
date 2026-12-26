@@ -1434,6 +1434,11 @@ Everything documented under the prior `[Unreleased]` "Phase 1 v2.0 work in progr
 
 **Open-source project hygiene**
 
+- `VISION.md` + `VISION.th.md` — project purpose, the arc BWOC models, success criteria, non-goals, tradeoff principles. Bilingual (EN canonical, TH translation).
+- `SECURITY.md` — coordinated disclosure process; scope; links to the existing threat model.
+- `CODE_OF_CONDUCT.md` — BWOC-native (Sīla 5 prohibitions + Brahmavihāra 4 dispositions); explicitly non-sectarian.
+- `VERSION.md` — current version mirror, source-of-truth pointer to `Cargo.toml`, SemVer policy, phase-vs-version distinction.
+- Root `README.md` Tech Stack section, badges (License · Rust · platforms · languages · status), table of contents, and footer (Contributing · Security · CoC · License).
 
 **Specification**
 

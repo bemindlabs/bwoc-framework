@@ -95,7 +95,7 @@ timeout_secs = 10
 
 ## Runtime skills
 
-> [!warning] Prototype, opt-in, ยังไม่ใช่ค่าเริ่มต้น. `bwoc-harness --skill <dir>` เป็น loader เดียว; ไม่มีการ discover และยังไม่มีการจำ trust decision
+> [!warning] Opt-in. มี loader แค่ `bwoc-harness --skill <dir>` กับ `bwoc skill run`: ไม่มีการ discover และ skill จะรันได้ต่อเมื่อคุณ trust เนื้อหาชุดนั้นเป๊ะ ๆ แล้ว (ดูข้างล่าง)
 
 skill ที่ manifest มีตาราง `[runtime]` จะกลายเป็น tool ที่เรียกได้ชื่อ `skill__<name>` โดยใช้ `description` จาก manifest และ `input` schema เป็นพารามิเตอร์ skill จึงไม่ใช่ข้อความที่ agent อาจอ่าน แต่เป็น operation ที่ runtime เปิดให้
 
