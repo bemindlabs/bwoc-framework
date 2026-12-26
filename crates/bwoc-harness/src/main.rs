@@ -1280,6 +1280,10 @@ fn run_one_skill(
             .map_err(|e| HarnessError::Other(format!("locating this binary: {e}")))?;
         let out = bwoc_harness::turn_executor::run_skill_isolated(&program, &inv, &skill)
             .map_err(|e| HarnessError::Other(format!("skill did not run: {e}")))?;
+        // A caller branches on the exit code; a failed skill must not look done.
+        if let Some(why) = bwoc_harness::skill::failure(&out.content) {
+            return Err(HarnessError::Other(why.to_string()));
+        }
         println!("{}", out.content);
         Ok(())
     }
