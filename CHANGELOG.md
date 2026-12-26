@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [v2026.12.26-4] — 2026-12-26 — 4.3.2
+
+**A trusted directory cannot widen its own permissions** — an edited `harness-policy.toml` can only tighten until you accept it with `bwoc workspace trust`. It also repairs `/settings endpoint`, which 4.3.1 broke in trusted directories.
+
 ### Security
 
 - **A trusted directory cannot widen its own permissions.** Its `.bwoc/harness-policy.toml` counts in full, and a command an agent ran there could edit it for the next session. The harness now records the policy with the directory's other values, setting by setting. After a change, the stricter of the recorded and the new policy decides each call, and the session says which settings changed. Taking a permission away works at once; adding one waits for `bwoc workspace trust`. A record written by 4.3.1 gains the policy in the first session after upgrading, so look at the file once.
