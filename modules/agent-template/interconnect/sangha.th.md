@@ -53,18 +53,7 @@ created_at = "2026-05-23T06:47:15Z"
 - **`deps`** คือรายการ task id ที่ต้อง `completed` ก่อนงานนี้จะ claim ได้ ละไว้เมื่อว่าง
 - **`claimed_by`** ตั้งตอน claim และคงไว้จน complete (audit trail ว่าใครทำงาน)
 
-ไฟล์ทีมยังพก **กฎการมองเห็น** ได้ด้วย (Phase 9) ไม่มีไฟล์คือค่าเริ่มต้นที่ปลอดภัย: ผู้ร่วมเห็นของตัวเองและของที่ทีมแบ่งปัน และ memory ที่เป็น `personal` ไม่เข้า turn
-
-```toml
-# .bwoc/teams/<team-id>.toml — ไม่บังคับ และจะไม่ถูกเขียนเมื่อเป็นค่าเริ่มต้น
-[visibility]
-see      = ["own", "shared"]   # ผู้ร่วมเห็นอะไร
-personal = "with-consent"      # never (ค่าตั้งต้น) | with-consent
-lift     = "operator"          # ใครยกกฎ personal ได้
-```
-
-- **`personal` เข้า turn ได้เฉพาะเมื่อทีมเลือกเอง *และ* `lift` เป็น `operator`** กฎที่ใครก็ยกได้ไม่ใช่กฎ `lift = "anyone"` จึงถูกปฏิเสธโดยตัวตรวจที่อ่านมัน
-- **session แชตในทีมทำตามกฎของทีมนั้น** อ่านจาก `team.toml` ข้าง `chat.jsonl` ของมัน ส่วน session เดี่ยวก็ไม่ inject memory `personal` เช่นกัน
+**memory ที่เป็น `personal` ไม่เข้า turn ใดเลย** การเรียกคืน Tier 2 ตัดออกทั้งตอนเริ่ม session และใน `memory_search` ของ agent ผู้ดำเนินการอ่านได้ด้วย `bwoc memory search <query> <agent> --tier 2 --scope personal` ไม่มีการตั้งค่ารายทีมสำหรับเรื่องนี้
 
 ### State machine ของงาน
 

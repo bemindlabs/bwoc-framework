@@ -49,6 +49,11 @@ pub struct Filter {
     pub scope: Option<String>,
 }
 
+/// The scope recall leaves out unless a search names it (Phase 9). Recall is
+/// what puts a memory in front of a model, so the rule sits here, where no
+/// caller can forget it.
+const PERSONAL: &str = "personal";
+
 /// A handle to the SQLite-backed store.
 pub struct Store {
     conn: Connection,
@@ -230,9 +235,9 @@ impl Store {
     pub fn recent(&self, limit: usize) -> Result<Vec<Memory>, StoreError> {
         let mut stmt = self.conn.prepare(
             "SELECT id, source, text, mode, ts, speaker, scope FROM memories
-             ORDER BY ts DESC, id DESC LIMIT ?1",
+             WHERE scope <> ?2 ORDER BY ts DESC, id DESC LIMIT ?1",
         )?;
-        let rows = stmt.query_map([limit as i64], |r| {
+        let rows = stmt.query_map((limit as i64, PERSONAL), |r| {
             Ok(Memory {
                 id: r.get(0)?,
                 source: r.get(1)?,
@@ -363,13 +368,12 @@ impl Store {
 
         // NaN (dimension mismatch / zero vector) sinks to the bottom.
         scored.retain(|m| !m.score.is_nan());
-        if let Some(f) = filter {
-            if let Some(by) = &f.by {
-                scored.retain(|m| &m.speaker == by);
-            }
-            if let Some(scope) = &f.scope {
-                scored.retain(|m| &m.scope == scope);
-            }
+        if let Some(by) = filter.and_then(|f| f.by.as_ref()) {
+            scored.retain(|m| &m.speaker == by);
+        }
+        match filter.and_then(|f| f.scope.as_ref()) {
+            Some(scope) => scored.retain(|m| &m.scope == scope),
+            None => scored.retain(|m| m.scope != PERSONAL),
         }
         scored.sort_by(|a, b| b.score.total_cmp(&a.score));
         scored.truncate(limit);
@@ -586,6 +590,37 @@ mod tests {
                 .unwrap()
         );
         assert_eq!(s.count().unwrap(), 2);
+    }
+
+    #[test]
+    fn a_personal_memory_is_returned_only_when_asked_for() {
+        let s = Store::open_in_memory().unwrap();
+        let v = [1.0, 0.0];
+        for (text, scope) in [
+            ("ours", "team"),
+            ("kept", "participant"),
+            ("mine", "personal"),
+        ] {
+            s.insert_attributed(text, text, "m", 1, &v, "", "kla", scope)
+                .unwrap();
+        }
+        let search = |by: Option<&str>, scope: Option<&str>| {
+            let f = Filter {
+                by: by.map(str::to_string),
+                scope: scope.map(str::to_string),
+            };
+            let hits = s.search_filtered(&v, 10, "", Some(&f)).unwrap();
+            let mut texts: Vec<_> = hits.into_iter().map(|m| m.text).collect();
+            texts.sort();
+            texts
+        };
+        // Session start: newest first, and the personal row takes no slot.
+        let recent: Vec<_> = s.recent(2).unwrap().into_iter().map(|m| m.text).collect();
+        assert_eq!(recent, ["kept", "ours"]);
+        assert_eq!(s.search(&v, 10, "").unwrap().len(), 2);
+        assert_eq!(search(None, None), ["kept", "ours"]);
+        assert_eq!(search(Some("kla"), None), ["kept", "ours"]);
+        assert_eq!(search(None, Some("personal")), ["mine"]);
     }
 
     #[test]

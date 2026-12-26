@@ -16,13 +16,17 @@
 //! <cmd> mine <path> --mode <m>  — persist session learnings at session end
 //! ```
 //!
-//! Since 3.27 (Phase 9) both verbs may carry attribution, and a backend that
-//! does not understand it simply ignores the extra flags:
+//! Since 4.1 (Phase 9, 3.27) both verbs may carry attribution. A backend that
+//! rejects unknown flags is called again without them, unless the operator
+//! asked for a speaker or a scope by name:
 //!
 //! ```text
 //! <cmd> mine <path> --mode <m> --speaker <id> --scope team|participant|personal
 //! <cmd> search "<query>" --by <id> --scope <scope>
 //! ```
+//!
+//! A backend that stores scopes must leave `personal` out of `wake-up`, and out
+//! of `search` unless `--scope personal` is given: both answers reach a model.
 //!
 //! ## Testability seam
 //!
@@ -84,7 +88,7 @@ pub trait DeepMemory {
 ///
 /// `team` is the default: what an agent learns in a team's service is shared
 /// with that team. `participant` belongs to one participant; `personal` is a
-/// person's own note and is served only with their per-instance approval.
+/// person's own note, returned only to a search that names the scope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MemoryScope {
