@@ -16,7 +16,7 @@
 class Bwoc < Formula
   desc "BWOC framework — backend-neutral spec + Rust runtime for AI coding agents"
   homepage "https://github.com/bemindlabs/BWOC-Framework"
-  version "2026.12.26.3"
+  version "2026.12.26.4"
   license "MIT"
 
   # Per-platform binary download. release.yml builds 4 unix targets;
@@ -25,23 +25,23 @@ class Bwoc < Formula
   # ubuntu-24.04-arm runners.
   on_macos do
     on_arm do
-      url "https://github.com/bemindlabs/BWOC-Framework/releases/download/v2026.12.26-3/bwoc-v2026.12.26-3-aarch64-apple-darwin.tar.gz"
-      sha256 "f661fd0173d758739bfcd6778187f65384de0ff680c7136090f0df52fa3b08b9"
+      url "https://github.com/bemindlabs/BWOC-Framework/releases/download/v2026.12.26-4/bwoc-v2026.12.26-4-aarch64-apple-darwin.tar.gz"
+      sha256 "77f7ab84053eff977809523ba1e301e725633b6cf01ecf130bf7ed207d228c0f"
     end
     on_intel do
-      url "https://github.com/bemindlabs/BWOC-Framework/releases/download/v2026.12.26-3/bwoc-v2026.12.26-3-x86_64-apple-darwin.tar.gz"
-      sha256 "e05f05751a0079792019889afc5a3763f5eadd32b5067af4eeac82a99c46d2ab"
+      url "https://github.com/bemindlabs/BWOC-Framework/releases/download/v2026.12.26-4/bwoc-v2026.12.26-4-x86_64-apple-darwin.tar.gz"
+      sha256 "cb0657f65cedbdd0984d7f3135772a0e77790ea77a336a6442987e92a7849284"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/bemindlabs/BWOC-Framework/releases/download/v2026.12.26-3/bwoc-v2026.12.26-3-aarch64-unknown-linux-gnu.tar.gz"
-      sha256 "c5e64f5634341a1e7fb8bf1ae0468c9fccdcc4d7c691b7f3dc0871ee25512df1"
+      url "https://github.com/bemindlabs/BWOC-Framework/releases/download/v2026.12.26-4/bwoc-v2026.12.26-4-aarch64-unknown-linux-gnu.tar.gz"
+      sha256 "427a3eb0b7886fcba0d499d3a2b5f8b139b10bbfd2002ff6cc66aa5723c150ea"
     end
     on_intel do
-      url "https://github.com/bemindlabs/BWOC-Framework/releases/download/v2026.12.26-3/bwoc-v2026.12.26-3-x86_64-unknown-linux-gnu.tar.gz"
-      sha256 "3862713af133155931e0a07305786039b42873199d2a3def3b1c96cad3ab2f8d"
+      url "https://github.com/bemindlabs/BWOC-Framework/releases/download/v2026.12.26-4/bwoc-v2026.12.26-4-x86_64-unknown-linux-gnu.tar.gz"
+      sha256 "32e66fa982ccca465cd7b4acb028dff377e34c69c93c28d88b1dcac166d95ba9"
     end
   end
 
