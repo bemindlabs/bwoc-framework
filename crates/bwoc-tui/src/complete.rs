@@ -276,6 +276,16 @@ pub fn parse_slash(line: &str) -> Option<Slash> {
     })
 }
 
+/// Parse a line that starts with `!` as a shell command for the operator.
+///
+/// `None` means "not a shell line" — the line does not start with `!` once
+/// leading spaces are ignored, so `wow!` and `hello !world` stay prose. The
+/// rest is returned trimmed; `!` alone yields `Some("")`, which the caller
+/// answers with a one-line hint rather than running an empty command.
+pub fn parse_shell(line: &str) -> Option<&str> {
+    line.trim().strip_prefix('!').map(str::trim_start)
+}
+
 /// Commands whose name starts with what is typed after `/`. Only while the
 /// command word is still being typed (no space yet); `None` otherwise.
 pub fn slash_matches(input: &str) -> Option<Vec<(&'static str, &'static str)>> {
@@ -630,6 +640,16 @@ mod tests {
         assert_eq!(parse_slash("/nope"), Some(Slash::Unknown("nope".into())));
         assert_eq!(parse_slash("/etc/hosts is empty"), None);
         assert_eq!(parse_slash("hello /help"), None);
+    }
+
+    #[test]
+    fn parse_shell_takes_only_a_leading_bang() {
+        assert_eq!(parse_shell("!ls"), Some("ls"));
+        assert_eq!(parse_shell("  !  git status "), Some("git status"));
+        assert_eq!(parse_shell("!"), Some(""));
+        assert_eq!(parse_shell("wow!"), None);
+        assert_eq!(parse_shell("hello !world"), None);
+        assert_eq!(parse_shell("/help"), None);
     }
 
     #[test]
