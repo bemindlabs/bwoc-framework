@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-use crate::policy::permission::{Mode, Policy, resolve_effective_mode};
+use crate::policy::permission::{Mode, Policy, resolve_effective_mode, stricter};
 
 #[cfg(test)]
 use bwoc_core::workdir_trust::is_listed;
@@ -54,20 +54,66 @@ pub fn notice(what: &str, workdir: &Path) -> String {
     )
 }
 
-fn strictness(mode: &Mode) -> u8 {
-    match mode {
-        Mode::Allow => 0,
-        Mode::Ask => 1,
-        Mode::Deny => 2,
+/// What the policy loaded from `workdir` may do. `baseline` is the policy the
+/// session would run under with no policy file.
+///
+/// An untrusted directory's file can only tighten the baseline. A trusted one
+/// counts in full while it is the file that was recorded; after a change the
+/// recorded policy still limits it (see [`Policy::accepted`]).
+pub fn limit(mut policy: Policy, baseline: &Policy, workdir: &Path) -> Policy {
+    let has_file = workdir.join(".bwoc/harness-policy.toml").is_file();
+    if has_file && !is_trusted(workdir) {
+        let what = "harness-policy.toml can only tighten permissions";
+        eprintln!("{}", notice(what, workdir));
+        return tighten(policy, baseline);
+    }
+    match bwoc_core::trusted_values::changed_policy(workdir) {
+        Ok(None) => policy,
+        Ok(Some(change)) => {
+            eprintln!(
+                "[bwoc-harness] warning: the permission policy in {} changed since this directory \
+                 was trusted, so it can only tighten permissions. If you made the change, run \
+                 `bwoc workspace trust {}`:",
+                workdir.display(),
+                workdir.display()
+            );
+            for line in change.lines {
+                eprintln!("[bwoc-harness]   {line}");
+            }
+            let recorded = recorded_policy(&change.recorded);
+            policy.accepted = Some(std::sync::Arc::new(recorded.unwrap_or(baseline.clone())));
+            policy
+        }
+        Err(why) => {
+            eprintln!(
+                "[bwoc-harness] warning: harness-policy.toml can only tighten permissions: {why}"
+            );
+            tighten(policy, baseline)
+        }
     }
 }
 
-fn stricter(a: Mode, b: Mode) -> Mode {
-    if strictness(&a) >= strictness(&b) {
-        a
-    } else {
-        b
+/// Rebuild a policy from its recorded settings. `None` when there was no file.
+fn recorded_policy(settings: &bwoc_core::trusted_values::Values) -> Option<Policy> {
+    use bwoc_core::trusted_values::POLICY;
+    let mut file = crate::policy::permission::HarnessPolicy {
+        default_mode: settings.get(&format!("{POLICY}default_mode"))?.clone(),
+        ..Default::default()
+    };
+    let tools = format!("{POLICY}tools.");
+    for (name, mode) in settings {
+        if let Some(tool) = name.strip_prefix(&tools) {
+            file.tools.insert(tool.to_string(), mode.clone());
+        }
     }
+    if let Some(json) = settings.get(&format!("{POLICY}patterns")) {
+        // Patterns that cannot be rebuilt may have been denials.
+        match serde_json::from_str(json) {
+            Ok(patterns) => file.patterns = patterns,
+            Err(_) => return Some(Policy::default()),
+        }
+    }
+    Some(file.into())
 }
 
 /// Limit an untrusted directory's policy so it can only tighten `baseline`,
@@ -133,5 +179,61 @@ mod tests {
         assert_eq!(out.tools["run_command"], Mode::Ask);
         assert_eq!(out.tools["git"], Mode::Deny, "a stricter entry is kept");
         assert!(out.patterns.is_empty());
+    }
+
+    fn settings(pairs: &[(&str, &str)]) -> bwoc_core::trusted_values::Values {
+        let name = |n: &str| format!("{}{n}", bwoc_core::trusted_values::POLICY);
+        pairs
+            .iter()
+            .map(|(n, v)| (name(n), v.to_string()))
+            .collect()
+    }
+
+    /// The file now allows everything; what was accepted still decides.
+    #[test]
+    fn a_changed_policy_cannot_add_a_permission_but_can_remove_one() {
+        let accepted = recorded_policy(&settings(&[
+            ("default_mode", "allow"),
+            ("tools.webfetch", "ask"),
+            ("tools.write_file", "allow"),
+            ("patterns", r#"[{"mode":"deny","pattern":"git push"}]"#),
+        ]))
+        .unwrap();
+        let mut now = Policy {
+            default_mode: Mode::Allow,
+            accepted: Some(std::sync::Arc::new(accepted)),
+            ..Default::default()
+        };
+        now.tools.insert("write_file".into(), Mode::Deny);
+        let mode = |tool, args| resolve_effective_mode(&now, tool, args);
+        assert_eq!(mode("webfetch", "{}"), Mode::Ask);
+        assert_eq!(mode("run_command", r#"{"command":"git push"}"#), Mode::Deny);
+        assert_eq!(mode("run_command", r#"{"command":"ls"}"#), Mode::Allow);
+        assert_eq!(mode("write_file", "{}"), Mode::Deny);
+    }
+
+    /// With nobody to ask, `ask` falls back to the default mode. A changed file
+    /// must not supply that default.
+    #[test]
+    fn an_unanswered_ask_does_not_fall_back_to_a_changed_default() {
+        use crate::policy::permission::{PermissionDecision, evaluate};
+        let accepted =
+            recorded_policy(&settings(&[("default_mode", "deny"), ("tools.git", "ask")]));
+        let now = Policy {
+            default_mode: Mode::Allow,
+            accepted: accepted.map(std::sync::Arc::new),
+            ..Default::default()
+        };
+        let decision = evaluate(&now, "git", "{}", false);
+        assert!(matches!(decision, PermissionDecision::Deny { .. }));
+    }
+
+    #[test]
+    fn recorded_settings_that_make_no_sense_deny() {
+        assert!(recorded_policy(&settings(&[])).is_none(), "no file");
+        let odd = settings(&[("default_mode", "allow"), ("patterns", "?")]);
+        assert_eq!(recorded_policy(&odd).unwrap().default_mode, Mode::Deny);
+        let odd = settings(&[("default_mode", "sometimes")]);
+        assert_eq!(recorded_policy(&odd).unwrap().default_mode, Mode::Deny);
     }
 }

@@ -29,6 +29,11 @@ fn trust_lists_the_directory_and_shows_what_changed() {
     std::fs::write(&manifest, r#"{"baseUrl":"https://b.example/v1"}"#).unwrap();
     assert!(trust().contains(r#""https://a.example/v1" -> "https://b.example/v1""#));
 
+    std::fs::create_dir(work.path().join(".bwoc")).unwrap();
+    let policy = work.path().join(".bwoc/harness-policy.toml");
+    std::fs::write(policy, "[tools]\ngit = \"allow\"\n").unwrap();
+    assert!(trust().contains(r#"harness-policy.toml tools.git: not set -> "allow""#));
+
     let list = std::fs::read_to_string(home.path().join("trusted-dirs")).unwrap();
     assert_eq!(list.lines().count(), 1, "listed once: {list}");
 }

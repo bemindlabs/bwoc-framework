@@ -666,13 +666,7 @@ async fn run() -> HarnessResult<()> {
             bwoc_harness::policy::HarnessPolicy::default()
         })
         .into();
-    if workdir.join(".bwoc").join("harness-policy.toml").is_file()
-        && !bwoc_harness::workdir_trust::is_trusted(&workdir)
-    {
-        let what = "harness-policy.toml can only tighten permissions";
-        eprintln!("{}", bwoc_harness::workdir_trust::notice(what, &workdir));
-        policy = bwoc_harness::workdir_trust::tighten(policy, &Policy::default());
-    }
+    policy = bwoc_harness::workdir_trust::limit(policy, &Policy::default(), &workdir);
 
     let ctx =
         ctx.with_sealed_control_plane(apply_unattended(&mut policy, &workdir, args.unrestricted));
@@ -1742,13 +1736,7 @@ async fn run_chat_mode(
     } else {
         chat_default_policy()
     };
-    if workdir.join(".bwoc").join("harness-policy.toml").is_file()
-        && !bwoc_harness::workdir_trust::is_trusted(workdir)
-    {
-        let what = "harness-policy.toml can only tighten permissions";
-        eprintln!("{}", bwoc_harness::workdir_trust::notice(what, workdir));
-        policy = bwoc_harness::workdir_trust::tighten(policy, &chat_default_policy());
-    }
+    policy = bwoc_harness::workdir_trust::limit(policy, &chat_default_policy(), workdir);
     let sealed = apply_unattended(&mut policy, workdir, args.unrestricted);
 
     // Tool registry + context, same as run(), including `--mcp` / `--mcp-http`

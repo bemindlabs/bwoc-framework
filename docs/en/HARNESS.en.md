@@ -262,6 +262,8 @@ A working directory can be a repository someone else wrote, so its files cannot 
 bwoc workspace trust <dir>
 ```
 
+`.bwoc/harness-policy.toml` is recorded in the same way, setting by setting. After a change, the stricter of the recorded and the new policy decides each call: taking a permission away works at once, and adding one waits for `bwoc workspace trust`. Comments and `schema_version` do not count as a change. In a session, `/permissions` says when this is in effect.
+
 The command also adds the directory to `trusted-dirs` if neither it nor its workspace is there. If a command runs a file in the directory (`sh ./mem.sh`), the content of that file is recorded too; files that program loads in turn are not, so keep such programs outside the directory. An address on this machine is always accepted. With `BWOC_TRUST_WORKDIR=1` nothing is compared.
 
 The harness prints the line to add. `deepMemoryCmd` also runs with a scrubbed environment: of the `BWOC_*` variables it receives `BWOC_HOME`, `BWOC_DEEP_MEMORY_DB` and `BWOC_EMBED_URL` / `_MODEL` / `_API_KEY`.
@@ -305,7 +307,7 @@ The file sits outside every working directory, where a sandboxed command cannot 
 
 ## `.bwoc/harness-policy.toml` Schema
 
-Place this file in the agent's workspace root. The harness loads it at startup. If the file is absent, `default_mode = "deny"` applies (fail-safe).
+Place this file in the agent's workspace root. The harness loads it at startup. In a trusted directory, run `bwoc workspace trust` after you add a permission (see [Working-directory trust](#working-directory-trust)). If the file is absent, `default_mode = "deny"` applies (fail-safe).
 
 ```toml
 # Global fallback mode for any tool or pattern not explicitly listed.
