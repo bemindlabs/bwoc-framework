@@ -47,10 +47,10 @@
 //!
 //! | Verb                                                       | Needs plugin | Notes                                                            |
 //! |---|---|---|
-//! | `propose <plugin> --question --options a,b [--team t]`     | yes          | Opens a decision (`proposed`); reads the plugin's voting model + quorum. |
+//! | `propose <plugin> --question --options a,b [--team t] [--ground <path[:line]>]…` | yes | Opens a decision (`proposed`); reads the plugin's voting model + quorum. |
 //! | `discuss <decision> --as <agent> --message <text>`         | no           | Appends a round turn; routes the turn through the inbox, records `message_ref`. |
-//! | `vote <decision> --as <agent> (--option <x> \| --abstain)` | no           | Appends a vote (append-only; a re-cast appends, latest wins at tally). |
-//! | `resolve <decision>`                                       | no           | Tallies per the snapshotted model, checks quorum, records outcome + dissent. |
+//! | `vote <decision> --as <name> (--option <x> \| --abstain) [--kind agent\|human]` | no           | Appends a vote (append-only; a re-cast appends, latest wins at tally). |
+//! | `resolve <decision> [--no-grounds]`                        | no           | Refuses a decision without grounds; tallies per the snapshotted model, checks quorum, records outcome + dissent. |
 //! | `list`                                                     | no           | Enumerate decisions in this workspace.                          |
 //! | `show <decision>`                                          | no           | Print one decision's Council Decision Schema entry.             |
 //!
@@ -81,6 +81,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use bwoc_core::team::SpeakerKind;
 use bwoc_core::workspace::AgentsRegistry;
 
 // ---------------------------------------------------------------------------
@@ -147,6 +148,11 @@ pub struct ProposeArgs {
     /// `file`-kind evidence link, reusing the audit evidence model).
     #[arg(long)]
     evidence: Option<String>,
+    /// What the decision rests on: a workspace-relative file, optionally with a
+    /// line (`notes/x.md:12`). Repeatable. `resolve` refuses a decision without
+    /// one unless `--no-grounds` is given.
+    #[arg(long = "ground", value_name = "PATH[:LINE]", value_parser = parse_ground)]
+    grounds: Vec<Ground>,
     /// Override the generated decision id (default `D<n>`). For scripting/tests.
     #[arg(long)]
     id: Option<String>,
@@ -193,6 +199,10 @@ pub struct VoteArgs {
     /// Record an abstention instead of an option.
     #[arg(long)]
     abstain: bool,
+    /// Who is voting: `agent` or `human`. A human's name is recorded as given,
+    /// without the `agent-` prefix.
+    #[arg(long, default_value = "agent", value_parser = parse_kind)]
+    kind: SpeakerKind,
     #[arg(long = "workspace")]
     workspace: Option<PathBuf>,
     #[arg(long)]
@@ -203,6 +213,10 @@ pub struct VoteArgs {
 pub struct ResolveArgs {
     /// The decision id.
     decision: String,
+    /// Close a decision that names no grounds, because it was made outside a
+    /// conversation. The record says so (`grounds_waived`).
+    #[arg(long = "no-grounds")]
+    no_grounds: bool,
     #[arg(long = "workspace")]
     workspace: Option<PathBuf>,
     #[arg(long)]
@@ -267,6 +281,9 @@ struct VoteRecord {
     #[serde(skip_serializing_if = "Option::is_none")]
     option: Option<String>,
     abstain: bool,
+    /// Absent in records written before 4.1, which means `agent`.
+    #[serde(default)]
+    kind: SpeakerKind,
     /// Operational: append order for the audit trail (latest wins at tally).
     cast_at: String,
 }
@@ -285,6 +302,47 @@ struct EvidenceLink {
     value: String,
 }
 
+/// One thing a decision rests on. A quote cannot be checked; a file and a line can.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+struct Ground {
+    path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    index: Option<u64>,
+}
+
+/// `path[:line]`, inside the workspace: not absolute, no `..`.
+fn parse_ground(s: &str) -> Result<Ground, String> {
+    let (path, index) = match s.rsplit_once(':') {
+        Some((p, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => (
+            p,
+            Some(n.parse().map_err(|_| format!("line {n} is too large"))?),
+        ),
+        _ => (s, None),
+    };
+    if path.is_empty() {
+        return Err("expected <path[:line]>".to_string());
+    }
+    if path.starts_with('/') || Path::new(path).is_absolute() || path.contains("..") {
+        return Err("must be a path inside the workspace: not absolute, no `..`".to_string());
+    }
+    Ok(Ground {
+        path: path.to_string(),
+        index,
+    })
+}
+
+fn parse_kind(s: &str) -> Result<SpeakerKind, String> {
+    match s {
+        "agent" => Ok(SpeakerKind::Agent),
+        "human" => Ok(SpeakerKind::Human),
+        _ => Err("expected `agent` or `human`".to_string()),
+    }
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 struct Decision {
     decision_id: String,
@@ -299,6 +357,10 @@ struct Decision {
     dissent: Vec<Dissent>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     evidence_links: Vec<EvidenceLink>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    grounds: Vec<Ground>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    grounds_waived: bool,
     opened_at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     closed_at: Option<String>,
@@ -1044,6 +1106,8 @@ fn run_propose(args: ProposeArgs) -> i32 {
         outcome: None,
         dissent: Vec::new(),
         evidence_links,
+        grounds: args.grounds,
+        grounds_waived: false,
         opened_at: bwoc_core::time::utc_now_iso8601(),
         closed_at: None,
         plugin: plugin.name,
@@ -1225,7 +1289,19 @@ fn run_vote(args: VoteArgs) -> i32 {
         Ok(d) => d,
         Err(code) => return code,
     };
-    let voter = canonicalize(&args.voter);
+    let voter = match args.kind {
+        SpeakerKind::Agent => canonicalize(&args.voter),
+        SpeakerKind::Human => args.voter.trim().to_string(),
+    };
+    if args.kind == SpeakerKind::Human && (voter.is_empty() || voter.starts_with("agent-")) {
+        let msg = "a human votes under their own name, not empty and not an `agent-` id";
+        if args.json {
+            emit_error_json("vote", "usage", msg);
+        } else {
+            eprintln!("bwoc council vote: {msg}");
+        }
+        return EXIT_USAGE;
+    }
     if let Err(code) = ensure_participant(&decision, &voter, "vote", args.json) {
         return code;
     }
@@ -1252,6 +1328,7 @@ fn run_vote(args: VoteArgs) -> i32 {
             args.option.clone()
         },
         abstain: args.abstain,
+        kind: args.kind,
         cast_at: bwoc_core::time::utc_now_iso8601(),
     });
     if decision.status == STATUS_PROPOSED || decision.status == STATUS_DISCUSSING {
@@ -1275,6 +1352,7 @@ fn run_vote(args: VoteArgs) -> i32 {
             "participant": voter,
             "option": args.option,
             "abstain": args.abstain,
+            "kind": args.kind,
             "votes_cast": decision.votes.len(),
         });
         return if print_json(&value) {
@@ -1338,6 +1416,24 @@ fn run_resolve(args: ResolveArgs) -> i32 {
             eprintln!("bwoc council resolve: {msg}");
         }
         return EXIT_USAGE;
+    }
+
+    if decision.grounds.is_empty() {
+        if !args.no_grounds {
+            let msg = format!(
+                "decision '{}' names nothing it rests on. Propose it again with \
+                 --ground <path[:line]>, or pass --no-grounds to record that it was \
+                 made outside a conversation",
+                decision.decision_id
+            );
+            if args.json {
+                emit_error_json("resolve", "no_grounds", &msg);
+            } else {
+                eprintln!("bwoc council resolve: {msg}");
+            }
+            return EXIT_USAGE;
+        }
+        decision.grounds_waived = true;
     }
 
     let model = match VotingModel::parse(&decision.voting_model) {
@@ -1591,8 +1687,21 @@ fn run_show(args: ShowArgs) -> i32 {
             } else {
                 v.option.clone().unwrap_or_default()
             };
-            println!("  vote:     {} → {choice}", v.participant);
+            let who = match v.kind {
+                SpeakerKind::Agent => "",
+                SpeakerKind::Human => " (human)",
+            };
+            println!("  vote:     {}{who} → {choice}", v.participant);
         }
+    }
+    for g in &decision.grounds {
+        match g.index {
+            Some(line) => println!("  ground:   {}:{line}", g.path),
+            None => println!("  ground:   {}", g.path),
+        }
+    }
+    if decision.grounds_waived {
+        println!("  ground:   (none — closed with --no-grounds)");
     }
     if let Some(outcome) = &decision.outcome {
         println!("  outcome:  {outcome}");
@@ -1881,6 +1990,7 @@ mod tests {
             participant: p.to_string(),
             option: opt.map(|s| s.to_string()),
             abstain: opt.is_none(),
+            kind: SpeakerKind::Agent,
             cast_at: "2026-05-28T12:00:00Z".to_string(),
         }
     }
@@ -2018,6 +2128,8 @@ mod tests {
             outcome: None,
             dissent: vec![],
             evidence_links: vec![],
+            grounds: vec![],
+            grounds_waived: false,
             opened_at: "2026-05-28T12:00:00Z".into(),
             closed_at: None,
             plugin: "council-sangha-7".into(),
@@ -2147,6 +2259,8 @@ mod tests {
             outcome: None,
             dissent: vec![],
             evidence_links: vec![],
+            grounds: vec![],
+            grounds_waived: false,
             opened_at: "2026-05-28T12:00:00Z".into(),
             closed_at: None,
             plugin: "council-sangha-7".into(),
@@ -2167,6 +2281,97 @@ mod tests {
         let back = load_decision(dir.path(), "D1").unwrap().unwrap();
         assert_eq!(back, d);
         assert!(load_decision(dir.path(), "D99").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_ground_is_a_file_in_the_workspace_with_an_optional_line() {
+        let g = parse_ground("notes/a.md:12").unwrap();
+        assert_eq!((g.path.as_str(), g.index), ("notes/a.md", Some(12)));
+        let g = parse_ground("notes/a.md").unwrap();
+        assert_eq!((g.path.as_str(), g.index), ("notes/a.md", None));
+        // Only digits after the last colon are a line.
+        assert_eq!(parse_ground("a:b.md").unwrap().path, "a:b.md");
+        for bad in [
+            "",
+            ":3",
+            "/etc/passwd",
+            "../x.md",
+            "a/../../x.md:1",
+            "a:99999999999999999999",
+        ] {
+            assert!(parse_ground(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    /// Run one `bwoc council` command line in `ws`.
+    fn council(ws: &Path, args: &[&str]) -> i32 {
+        let ws = ws.to_str().unwrap();
+        let argv = [&["council"], args, &["--workspace", ws]].concat();
+        run(TestCli::try_parse_from(argv).unwrap().cmd)
+    }
+
+    #[test]
+    fn a_decision_without_grounds_closes_only_when_told_to() {
+        let dir = tempfile::tempdir().unwrap();
+        write_workspace(dir.path());
+        let mut d = sample_decision("D1");
+        d.votes = vec![
+            vote("agent-a", Some("adopt")),
+            vote("agent-b", Some("adopt")),
+        ];
+        save_decision(dir.path(), &d).unwrap();
+        let read = || load_decision(dir.path(), "D1").unwrap().unwrap();
+
+        assert_eq!(council(dir.path(), &["resolve", "D1"]), EXIT_USAGE);
+        assert_eq!(read(), d, "a refusal changes nothing");
+
+        assert_eq!(
+            council(dir.path(), &["resolve", "D1", "--no-grounds"]),
+            EXIT_OK
+        );
+        assert_eq!(read().outcome.as_deref(), Some("adopt"));
+        assert!(read().grounds_waived);
+    }
+
+    #[test]
+    fn a_vote_keeps_the_grounds_and_says_who_cast_it() {
+        let dir = tempfile::tempdir().unwrap();
+        write_workspace(dir.path());
+        let mut d = sample_decision("D1");
+        d.participants = vec![];
+        d.quorum = "1".into();
+        d.grounds = vec![parse_ground("notes/a.md:3").unwrap()];
+        save_decision(dir.path(), &d).unwrap();
+        let vote_as = |who: &str, kind: &str| {
+            let args = [
+                "vote", "D1", "--as", who, "--option", "adopt", "--kind", kind,
+            ];
+            council(dir.path(), &args)
+        };
+        assert_eq!(vote_as("Kla", "human"), EXIT_OK);
+        assert_eq!(vote_as("a", "agent"), EXIT_OK);
+        assert_eq!(vote_as("agent-a", "human"), EXIT_USAGE);
+        assert_eq!(council(dir.path(), &["resolve", "D1"]), EXIT_OK);
+
+        let back = load_decision(dir.path(), "D1").unwrap().unwrap();
+        assert_eq!(back.grounds, d.grounds);
+        assert!(!back.grounds_waived);
+        let cast: Vec<_> = back
+            .votes
+            .iter()
+            .map(|v| (v.participant.as_str(), v.kind))
+            .collect();
+        assert_eq!(
+            cast,
+            [("Kla", SpeakerKind::Human), ("agent-a", SpeakerKind::Agent)]
+        );
+    }
+
+    #[test]
+    fn a_vote_written_before_kinds_reads_as_an_agents() {
+        let old = r#"{"participant":"agent-a","option":"x","abstain":false,"cast_at":"t"}"#;
+        let v: VoteRecord = serde_json::from_str(old).unwrap();
+        assert_eq!(v.kind, SpeakerKind::Agent);
     }
 
     #[test]
