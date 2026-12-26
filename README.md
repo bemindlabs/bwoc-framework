@@ -260,7 +260,7 @@ No runtime dependency beyond `libc` / Win32.
 
 **Current phase:** Phase 9 — _parisā_ (humans, memory, decisions). 3.25–3.28 shipped in 4.1.0; 3.29 (a team's visibility rule) is open. Phase 8 — _āyatana_ (the environment as the agent's ground) shipped in 4.0.0, Phase 7 _anicca_ delivered 3.0 and its compatibility contract, and Phases 1–6 are signed off. Per-phase detail: [`ROADMAP.en.md`](docs/en/ROADMAP.en.md).
 
-**Latest release:** [`v2026.12.26-3`](https://github.com/bemindlabs/bwoc-framework/releases/tag/v2026.12.26-3) (4.3.1) — a program or provider address named by a trusted directory's files is not used if it changed since, until you run `bwoc workspace trust`. Before it, 4.3.0 let the directories you list in `~/.bwoc/unattended.toml` run without approval prompts. Older releases are in [`CHANGELOG.md`](CHANGELOG.md).
+**Latest release:** [`v2026.12.26-4`](https://github.com/bemindlabs/bwoc-framework/releases/tag/v2026.12.26-4) (4.3.2) — a trusted directory's edited permission policy can only tighten until you run `bwoc workspace trust`. Before it, 4.3.1 did the same for the programs and provider addresses its files name. Older releases are in [`CHANGELOG.md`](CHANGELOG.md).
 
 | Area | Status |
 | --- | --- |
