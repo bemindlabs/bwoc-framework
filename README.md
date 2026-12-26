@@ -260,7 +260,7 @@ No runtime dependency beyond `libc` / Win32.
 
 **Current phase:** Phase 9 — _parisā_ (humans, memory, decisions). 3.25–3.28 shipped in 4.1.0; 3.29 (a team's visibility rule) is open. Phase 8 — _āyatana_ (the environment as the agent's ground) shipped in 4.0.0, Phase 7 _anicca_ delivered 3.0 and its compatibility contract, and Phases 1–6 are signed off. Per-phase detail: [`ROADMAP.en.md`](docs/en/ROADMAP.en.md).
 
-**Latest release:** [`v2026.12.26-0`](https://github.com/bemindlabs/bwoc-framework/releases/tag/v2026.12.26-0) (4.1.0) — a memory keeps its speaker and a decision names its grounds. Before it, 4.0.0 made a skill that claims work a program. Older releases are in [`CHANGELOG.md`](CHANGELOG.md).
+**Latest release:** [`v2026.12.26-1`](https://github.com/bemindlabs/bwoc-framework/releases/tag/v2026.12.26-1) (4.2.0) — `!` runs a command in your own shell without leaving the session, and the CLI, both terminal UIs and the site share one palette. Before it, 4.1.0 made a memory keep its speaker and a decision name its grounds. Older releases are in [`CHANGELOG.md`](CHANGELOG.md).
 
 | Area | Status |
 | --- | --- |
