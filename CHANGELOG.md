@@ -21,7 +21,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - **`bwoc team say` works.** In 4.0.0 it looked for the team in the wrong place (`.bwoc/teams/<id>/team.toml` instead of `.bwoc/teams/<id>.toml`) and answered `no team` for every team. It now loads the team the way every other team command does, which also refuses an id that is not a plain name, and `--json` escapes the name.
 - **`bwoc skill run` fails when the skill fails.** In 4.0.0 a skill that exited non-zero or timed out still ended in exit code 0 with the failure on stdout, so a script could not tell it from success. It now exits 1, prints the reason on stderr and leaves stdout empty.
 - `bwoc doctor` no longer says a vendor-CLI agent will "be a violation in 4.0.0": 4.0.0 shipped and the runtime rule applies to skills, so the agent-backend warning says what it is — an agent with no BWOC runtime.
-- **`--lead-depth` finishes what it starts.** In 4.0.0 the lead did not wait for tasks a worker handed back: it stopped when its own list was drained and cancelled them, or hung when a worker handed back more than the queue could hold. The lead now runs them itself: it waits for each, sends it through the same reviewer gate, counts it in the summary and toward `--max-tasks`, and removes its worktree. A handed-back id that is already in use is skipped; before, it deleted the worktree of the task using it.
+- **`--lead-depth` finishes what it starts.** In 4.0.0 the lead did not wait for tasks a worker handed back: it stopped when its own list was drained and cancelled them, or hung when a worker handed back more than the queue could hold. The lead now runs them itself: it waits for each, sends it through the same reviewer gate, counts it in the summary and toward `--max-tasks`, and removes its worktree. A handed-back id that is already in use is skipped; before, it deleted the worktree of the task using it. A worker can only hand work back if it may write: its worktree is a directory of its own, so an `allow` in the project's `.bwoc/harness-policy.toml` takes effect there only when the lead runs with `BWOC_TRUST_WORKDIR=1` (documented in `HARNESS`).
+- **A `personal` memory stays out unless asked for.** It is left out of the session-start wake-up and of every search without `--scope personal`, and `bwoc-deep-memory` rejects an unknown scope instead of storing it.
+- The herdr client on macOS keeps a reply that arrives just before herdr closes the connection, instead of reporting no answer.
 
 ### Changed
 
@@ -1435,6 +1437,11 @@ Everything documented under the prior `[Unreleased]` "Phase 1 v2.0 work in progr
 
 **Open-source project hygiene**
 
+- `VISION.md` + `VISION.th.md` — project purpose, the arc BWOC models, success criteria, non-goals, tradeoff principles. Bilingual (EN canonical, TH translation).
+- `SECURITY.md` — coordinated disclosure process; scope; links to the existing threat model.
+- `CODE_OF_CONDUCT.md` — BWOC-native (Sīla 5 prohibitions + Brahmavihāra 4 dispositions); explicitly non-sectarian.
+- `VERSION.md` — current version mirror, source-of-truth pointer to `Cargo.toml`, SemVer policy, phase-vs-version distinction.
+- Root `README.md` Tech Stack section, badges (License · Rust · platforms · languages · status), table of contents, and footer (Contributing · Security · CoC · License).
 
 **Specification**
 

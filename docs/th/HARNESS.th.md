@@ -257,6 +257,8 @@ working directory อาจเป็น repository ที่คนอื่น�
 
 harness จะพิมพ์บรรทัดที่ต้องเพิ่มให้ `deepMemoryCmd` ยังรันด้วย environment ที่ถูก scrub โดยในกลุ่ม `BWOC_*` จะได้รับ `BWOC_HOME`, `BWOC_DEEP_MEMORY_DB` และ `BWOC_EMBED_URL` / `_MODEL` / `_API_KEY`
 
+**Worker ของ lead** `bwoc-harness --lead` รันแต่ละ task ใน worktree ของตัวเองใต้ `.bwoc/worktrees/` การจับคู่ต้องตรงตัว การเชื่อถือโปรเจกต์จึงไม่รวม worktree เหล่านั้น และ `allow` ใน policy ของโปรเจกต์ไปไม่ถึง worker: อ่านได้แต่เขียนไม่ได้ และเมื่อใช้ `--lead-depth` ก็คืนงานกลับมาไม่ได้ ถ้าเชื่อถือไฟล์ของโปรเจกต์ ให้เริ่ม lead ด้วย `BWOC_TRUST_WORKDIR=1` worker จะรับค่านี้ต่อไป
+
 ### ใช้จาก editor ผ่าน ACP
 
 `bwoc acp` พูด [Agent Client Protocol](https://agentclientprotocol.com) (v1) ผ่าน stdio ให้ editor ที่รองรับ ACP เรียกคำสั่งนี้ได้เลย คำสั่งเลือก backend และ model แบบเดียวกับ `bwoc` เปล่า ๆ และรัน `bwoc-harness --chat` หนึ่งตัวต่อ session ดังนั้น guardrail และสิทธิ์จึงเหมือนเดิม การขอสิทธิ์จะถามใน editor ครั้งต่อครั้ง และไม่มีโหมด bypass prompt ที่แนบหรือลิงก์ resource ถือเป็น input ที่ไม่น่าเชื่อถือ คำสั่งไม่รับ MCP server จาก client, directory เพิ่มเติม และรูปภาพ และไม่เปิด session ที่ `/`, home directory หรือ bwoc home ยังไม่รองรับการโหลด session เดิม และ backend ที่เป็น vendor CLI

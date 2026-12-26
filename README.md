@@ -7,7 +7,7 @@ A framework for building AI coding agents grounded in Buddhist philosophy as an 
 [![Rust](https://img.shields.io/badge/rust-1.85%2B-orange.svg)](https://www.rust-lang.org/)
 [![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg)](#tech-stack)
 [![Docs](https://img.shields.io/badge/docs-EN%20%7C%20TH-blue.svg)](modules/agent-template/docs/)
-[![Status](https://img.shields.io/badge/status-3.0%20%C2%B7%20Phase%207%20anicca-green.svg)](#status)
+[![Status](https://img.shields.io/badge/status-4.1%20%C2%B7%20Phase%209%20paris%C4%81-green.svg)](#status)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
 Buddhist principles are used here as **engineering thinking aids** — not religious interpretation. Pali terms are section names; the content is technical.
@@ -193,7 +193,7 @@ The framework is a Rust workspace of focused crates, plus companion apps that bu
 | Crate | Kind | What it does |
 | --- | --- | --- |
 | [`bwoc-core`](crates/bwoc-core) | lib | Shared types — manifest, workspace/agent registry, schema versioning, lifecycle, trust labeling, `chat_proto`, idempotency ledger, loop control, env-scrub, sibling-binary resolution. **Lean + dep-quarantined**: every crate except `bwoc-signing` and `bwoc-deep-memory` depends on it, so it in turn depends on almost nothing (`serde`, `serde_json`, `toml`, `thiserror`). |
-| [`bwoc-cli`](crates/bwoc-cli) | bin `bwoc` | The operator CLI — `init` · `new` · `list` · `spawn` · `chat` (`--tui`) · `run` · `start`/`stop`/`supervise` · `dashboard` · `loop` · `monitor` · `digest` · `check` · `migrate` · `audit` · `send` · `task` · `team`. |
+| [`bwoc-cli`](crates/bwoc-cli) | bin `bwoc` | The operator CLI — `init` · `new` · `list` · `spawn` · `chat` (`--tui`) · `run` · `start`/`stop`/`supervise` · `fleet` · `loop` · `monitor` · `digest` · `check` · `migrate` · `audit` · `send` · `task` · `team`. |
 | [`bwoc-agent`](crates/bwoc-agent) | bin `bwoc-agent` | The per-agent daemon (`--serve`) — Unix control socket (PING/STATUS/STOP), inbox polling + auto-process, and Saṅgha task-watch. |
 | [`bwoc-harness`](crates/bwoc-harness) | bin + lib | The self-hosted agentic run loop for the `ollama` / `openai-compatible` / `openrouter` / `litellm` backends — tool set, capability gate → guardrails → permission → sandbox pipeline (with `--unrestricted` to lift the workdir path sandbox), OpenTelemetry, Saṅgha lead/worker (`--lead --loop`), checkpoint/resume, MCP client, and the interactive `--chat` session (streaming, persistent memory, live permission modes). |
 | [`bwoc-tui`](crates/bwoc-tui) | lib | The ratatui chat client behind `bwoc chat --tui`, plus the multi-agent fleet view (`--fleet`) — renders the `chat_proto` stream from `bwoc-harness --chat`. |
@@ -334,7 +334,6 @@ The `bwoc` CLI and `bwoc-agent` daemon read and respect the following environmen
 | `BWOC_AUTO_CLAIM` | Opt-in flag for `bwoc-agent --serve` to automatically claim and wake up the agent when a new task becomes claimable. | `1` to enable, otherwise disabled |
 | `BWOC_WARM` | Opt-in flag for `bwoc-agent --serve` to run an auto-claimed task in a resident `bwoc-harness --headless` (warm — no per-task cold-start) instead of tmux-waking a session. Confined (harness) backends only; `requires_plan` tasks fall back to the wake path. | `1` to enable, otherwise disabled |
 | `BWOC_DISABLE_TMUX_WAKEUP` | Opt-out flag to suppress tmux wakeup pings during `bwoc send` (useful in CI or testing). | `1` to suppress |
-| `BWOC_NO_DEPRECATION_WARNINGS` | Suppresses the one-line stderr warning printed when a deprecated CLI command is used (e.g. `bwoc notes` → `bwoc doc`). stdout, `--json` and exit codes are never affected. | `1` to suppress |
 | `BWOC_NO_WHATSNEW` | Suppresses the one-line "you upgraded" notice printed to stderr on the first run of a new `MAJOR.MINOR` version. | `1` to suppress |
 | `BWOC_NO_UPDATE_CHECK` | Opts out of the startup update-check (the network drift guard that compares the running version against the latest release). | Set to any value to opt out |
 
@@ -479,7 +478,7 @@ The CLI has zero runtime dependencies beyond `libc` / `Win32`. No JVM, no Node, 
 
 ## Status
 
-**Current phase:** Phase 7 — _anicca_ (versioned change & the compatibility contract) — **DoD met; 3.0 shipped** (`v2026.9.13-0`, patch `v2026.9.13-1`), followed by 3.1 onward inside its contract; no next phase is defined yet. Phase 7 delivered: every framework-owned artifact declares its schema, `bwoc migrate` moves an installation forward, specification 3.0 is validated, and `[plugin].compat` is enforced. Phase 6 — _paññā_ (harness eval & cross-platform hardening) DoD met; Phases 1–5 DoD met and signed off: Phase 1 end-to-end **uppāda** for one backend; Phase 2 _ṭhiti operations_; Phase 3 the cross-workspace interconnect mesh + Kalyāṇamitta-7 trust; Phase 4 fleet governance; Phase 5 _saṃvara_ trust-boundary & sandbox hardening. Per-phase detail is in [`docs/en/ROADMAP.en.md`](docs/en/ROADMAP.en.md).
+**Current phase:** Phase 9 — _parisā_ (humans, memory, decisions) — **in progress**: 3.25–3.28 shipped by 4.1.0, 3.29 (visibility) is open. Phase 8 — _āyatana_ (the environment as the agent's ground) shipped in 4.0.0. Phase 7 — _anicca_ (versioned change & the compatibility contract) DoD met with 3.0. Phase 7 delivered: every framework-owned artifact declares its schema, `bwoc migrate` moves an installation forward, specification 3.0 is validated, and `[plugin].compat` is enforced. Phase 6 — _paññā_ (harness eval & cross-platform hardening) DoD met; Phases 1–5 DoD met and signed off: Phase 1 end-to-end **uppāda** for one backend; Phase 2 _ṭhiti operations_; Phase 3 the cross-workspace interconnect mesh + Kalyāṇamitta-7 trust; Phase 4 fleet governance; Phase 5 _saṃvara_ trust-boundary & sandbox hardening. Per-phase detail is in [`docs/en/ROADMAP.en.md`](docs/en/ROADMAP.en.md).
 
 **Latest release:** [`v2026.12.26-0`](https://github.com/bemindlabs/bwoc-framework/releases/tag/v2026.12.26-0) (4.1.0) — a memory keeps its speaker and a decision names its grounds; previous, 4.0.0 — a skill that claims work must be a program (`bwoc check` refuses one without a `[runtime]`; `bwoc migrate --to 4` writes the stub) and the entry points deprecated in 3.2/3.4 are gone. Previous, 3.18.1 — security release: an agent whose manifest `baseUrl` points to another machine is refused unless you list it in `~/.bwoc/trusted-dirs`. 3.18.0: `bwoc acp` lets an editor drive a session and `bwoc mcp-session` lets an agent; `bwoc eval --agent` and `bwoc improve` test prompt changes; `bwoc run` works on `agy`; static musl builds. 3.17.3: security release: a working directory can no longer run a program or widen permissions unless you list it in `~/.bwoc/trusted-dirs`. 3.17.2: inbox markers are matched only at the start of a prompt and against the agent's own inbox; the daemon passes task ids after `--`; `bwoc run` refuses an option-like task where the CLI's parsing is unknown; `bwoc inbox` shows trust-gate refusals. 3.17.1 fixed a path and argument-injection backlog.
 
@@ -491,7 +490,7 @@ The CLI has zero runtime dependencies beyond `libc` / `Win32`. No JVM, no Node, 
 | Kalyāṇamitta-7 trust + signed envelopes | Ready (daemon enforces by default; `BWOC_TRUST_GATING=warn` keeps warn-only) |
 | `bwoc-harness` self-hosted runtime (`--chat`, sandbox, eval) | Ready |
 | Interconnect (A2A, MQTT) + chat connectors | Ready |
-| Fleet dashboard (`bwoc dashboard`) | Deprecated in 3.4 → `bwoc fleet` / `bwoc chat <agent> --tui --fleet`; removed in 4.0 |
+| Fleet view (`bwoc fleet`, `bwoc chat <agent> --tui --fleet`) | Ready |
 | Loop engineering (goal + ticker + gate) | **L1 ✓** · **L2 partial** (`Cron`/`Adaptive` deferred) · **L3 ✓** — see [`LOOP-ENGINEERING.en.md`](docs/en/LOOP-ENGINEERING.en.md) |
 
 For the full phase-by-phase plan with completed / in-progress / remaining items, see [`docs/en/ROADMAP.en.md`](docs/en/ROADMAP.en.md) (Thai: [`docs/th/ROADMAP.th.md`](docs/th/ROADMAP.th.md)).
