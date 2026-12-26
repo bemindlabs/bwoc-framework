@@ -561,7 +561,18 @@ impl bwoc_tui::EnvironmentInfo for Environment {
                 untrusted_endpoint(&path, &self.cwd)
             ));
         }
-        write_runtime_key(&path, key, value)?;
+        // The operator typed this address, so it is not a change to question.
+        let accept = |value: Option<&str>| {
+            if key != "endpoint" {
+                return Ok(None);
+            }
+            use bwoc_core::trusted_values::{ENDPOINT, accept_value};
+            accept_value(&self.cwd, ENDPOINT, value)
+        };
+        let accepted_before = accept(Some(value)).map_err(|e| format!("{key} not saved: {e}"))?;
+        write_runtime_key(&path, key, value).inspect_err(|_| {
+            let _ = accept(accepted_before.as_deref());
+        })?;
 
         let getenv = |k: &str| std::env::var(k).ok();
         let resolved = gather_layers(
@@ -581,6 +592,8 @@ impl bwoc_tui::EnvironmentInfo for Environment {
                     Some(text) => std::fs::write(&path, text),
                     None => std::fs::remove_file(&path),
                 };
+                // If this fails, the old address has to be accepted again.
+                let _ = accept(accepted_before.as_deref());
                 let why = match other {
                     Err(e) => e,
                     Ok(Resolution::Invalid(msg)) => msg,

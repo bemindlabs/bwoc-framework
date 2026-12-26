@@ -540,20 +540,16 @@ pub fn run_trust(path: Option<PathBuf>) -> i32 {
     };
     println!("Trusted {}", dir.display());
     if now.is_empty() {
-        println!("  its files name no program and no provider address");
+        println!("  its files name no program, no provider address and no permission policy");
     }
+    // Without an earlier record nothing changed: show the values alone.
+    let before = before.unwrap_or_else(|| now.clone());
     // `{:?}` escapes control characters: these values come from the directory.
-    for (name, value) in &now {
-        match before.as_ref().map(|b| b.get(name)) {
-            Some(Some(was)) if was != value => println!("  {name}: {was:?} -> {value:?}"),
-            Some(None) => println!("  {name}: {value:?} (new)"),
-            _ => println!("  {name}: {value:?}"),
-        }
+    for (name, value) in now.iter().filter(|(k, v)| before.get(*k) == Some(*v)) {
+        println!("  {}: {value:?}", name.escape_debug());
     }
-    for (name, was) in before.iter().flatten() {
-        if !now.contains_key(name) {
-            println!("  {name}: {was:?} -> not set");
-        }
+    for line in bwoc_core::trusted_values::differences(&before, &now) {
+        println!("  {line}");
     }
     0
 }

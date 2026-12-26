@@ -262,6 +262,8 @@ working directory อาจเป็น repository ที่คนอื่น�
 bwoc workspace trust <dir>
 ```
 
+`.bwoc/harness-policy.toml` ถูกบันทึกแบบเดียวกัน แยกทีละค่า หลังมีการเปลี่ยนแปลง แต่ละ call จะใช้ค่าที่เข้มกว่าระหว่าง policy ที่บันทึกไว้กับฉบับใหม่ การถอนสิทธิ์จึงมีผลทันที ส่วนการเพิ่มสิทธิ์ต้องรอ `bwoc workspace trust` ส่วน comment และ `schema_version` ไม่นับเป็นการเปลี่ยนแปลง ใน session คำสั่ง `/permissions` จะบอกเมื่อการจำกัดนี้มีผลอยู่
+
 คำสั่งนี้จะเพิ่ม directory ลงใน `trusted-dirs` ให้ด้วย ถ้ายังไม่มีทั้งตัวมันและ workspace ของมัน ถ้าคำสั่งรันไฟล์ใน directory นั้น (`sh ./mem.sh`) เนื้อหาของไฟล์จะถูกบันทึกด้วย แต่ไฟล์ที่โปรแกรมนั้นโหลดต่ออีกทอดจะไม่ถูกบันทึก จึงควรเก็บโปรแกรมแบบนี้ไว้นอก directory ส่วน address ที่อยู่ในเครื่องนี้ใช้ได้เสมอ และเมื่อตั้ง `BWOC_TRUST_WORKDIR=1` จะไม่มีการเทียบค่า
 
 harness จะพิมพ์บรรทัดที่ต้องเพิ่มให้ `deepMemoryCmd` ยังรันด้วย environment ที่ถูก scrub โดยในกลุ่ม `BWOC_*` จะได้รับ `BWOC_HOME`, `BWOC_DEEP_MEMORY_DB` และ `BWOC_EMBED_URL` / `_MODEL` / `_API_KEY`
@@ -305,7 +307,7 @@ session ใน directory นั้นจะไม่ถามเลย tool ท�
 
 ## Schema ของ `.bwoc/harness-policy.toml`
 
-วางไฟล์นี้ที่ workspace root ของ agent harness โหลดตอน startup ถ้าไม่มีไฟล์ `default_mode = "deny"` ใช้งาน (fail-safe)
+วางไฟล์นี้ที่ workspace root ของ agent harness โหลดตอน startup ใน directory ที่เชื่อถือ ให้รัน `bwoc workspace trust` หลังเพิ่มสิทธิ์ (ดู [ความเชื่อถือ working directory](#ความเชื่อถือ-working-directory)) ถ้าไม่มีไฟล์ `default_mode = "deny"` ใช้งาน (fail-safe)
 
 ```toml
 # mode default สำหรับ tool หรือ pattern ที่ไม่ได้ระบุไว้

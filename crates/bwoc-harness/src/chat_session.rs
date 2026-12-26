@@ -1528,6 +1528,12 @@ fn describe(
                     format!("{:?}", policy.default_mode).to_lowercase(),
                 ),
             ];
+            if policy.accepted.is_some() {
+                rows.push((
+                    "policy file".to_string(),
+                    "changed since it was trusted — it can only tighten".to_string(),
+                ));
+            }
             if config.headless {
                 rows.push((
                     "headless".to_string(),

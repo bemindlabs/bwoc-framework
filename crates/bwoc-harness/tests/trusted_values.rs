@@ -100,3 +100,22 @@ fn an_edited_program_of_the_directory_does_not_run() {
     session(&dirs, &[]);
     assert!(!ran(&dirs, "two"));
 }
+
+#[test]
+fn a_changed_policy_is_reported_with_the_setting_that_changed() {
+    let dirs = listed_dir(&manifest(""));
+    let policy = |text: &str| write(dirs.work.path(), ".bwoc/harness-policy.toml", text);
+    std::fs::create_dir(dirs.work.path().join(".bwoc")).unwrap();
+    policy("[tools]\nrun_command = \"ask\"\n");
+    assert!(!session(&dirs, &[]).contains("permission policy"));
+
+    policy("[tools]\nrun_command = \"allow\"\n");
+    let err = session(&dirs, &[]);
+    assert!(err.contains("can only tighten permissions"), "{err}");
+    assert!(
+        err.contains(r#"tools.run_command: "ask" -> "allow""#),
+        "{err}"
+    );
+    let err = session(&dirs, &[("BWOC_TRUST_WORKDIR", "1")]);
+    assert!(!err.contains("can only tighten"), "{err}");
+}

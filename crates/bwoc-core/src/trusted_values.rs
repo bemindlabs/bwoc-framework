@@ -2,9 +2,11 @@
 //!
 //! Trusting a directory (see [`crate::workdir_trust`]) lets a few values in its
 //! files take effect outside the sandbox: programs to run and addresses that
-//! receive the provider key. Those files can change after the operator trusted
-//! them, so the values are recorded outside the directory and a changed one is
-//! not used until the operator accepts it with `bwoc workspace trust`.
+//! receive the provider key. It also lets its permission policy allow tools.
+//! Those files can change after the operator trusted them, so the values are
+//! recorded outside the directory and a changed one is not used until the
+//! operator accepts it with `bwoc workspace trust`. A changed policy can still
+//! tighten permissions.
 //!
 //! The harness records a directory when a session starts, before anything runs
 //! in it. Everything else only compares. The record is one JSON line per
@@ -29,6 +31,11 @@ pub const CLI_FILES: &str = "cliCmd files";
 /// `[runtime] endpoint` in the project's `.bwoc/config.toml`.
 pub const ENDPOINT: &str = "endpoint";
 
+/// Prefix of the entries read from `.bwoc/harness-policy.toml`, one per
+/// setting: `default_mode`, `tools.<name>`, `patterns`. Comments, layout and
+/// `schema_version` are not settings, so changing them changes nothing here.
+pub const POLICY: &str = "harness-policy.toml ";
+
 /// The vendor CLI used when a manifest names none.
 pub const DEFAULT_CLI_CMD: &str = "claude";
 /// Vendor CLIs an untrusted manifest may name: found on `PATH`, never in the
@@ -47,7 +54,25 @@ struct Entry {
     /// Written by `bwoc workspace trust`, not by a session's first use.
     #[serde(default)]
     accepted: bool,
+    /// [`COMPLETE`] when `values` covers everything [`current`] reads. BWOC
+    /// 4.3.1 wrote 0 and did not record the policy.
+    #[serde(default)]
+    version: u8,
     values: Values,
+}
+
+/// The version of an entry that covers everything [`current`] reads.
+const COMPLETE: u8 = 1;
+
+impl Entry {
+    fn new(dir: &Path, accepted: bool, values: Values) -> Self {
+        Entry {
+            dir: canonical(dir),
+            accepted,
+            version: COMPLETE,
+            values,
+        }
+    }
 }
 
 /// The record file. `None` when no home can be resolved.
@@ -83,7 +108,85 @@ pub fn current(dir: &Path, hash: Hash) -> Values {
     if let Some(url) = project_endpoint(dir) {
         values.insert(ENDPOINT.into(), url);
     }
+    values.extend(policy_settings(dir));
     values
+}
+
+/// The settings of the directory's permission policy, empty without a file.
+/// A file that cannot be read is what the harness makes of it: deny everything.
+fn policy_settings(dir: &Path) -> Values {
+    let path = dir.join(".bwoc").join("harness-policy.toml");
+    if !path.exists() {
+        return Values::new();
+    }
+    let file: toml::Value = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| toml::from_str(&text).ok())
+        .unwrap_or_else(|| toml::Value::Table(toml::Table::new()));
+    let text = |v: &toml::Value| v.as_str().map_or_else(|| v.to_string(), str::to_string);
+    let default_mode = file.get("default_mode").map_or("deny".into(), text);
+
+    let mut out = Values::from([(format!("{POLICY}default_mode"), default_mode)]);
+    let tools = file.get("tools").and_then(toml::Value::as_table);
+    for (tool, mode) in tools.into_iter().flatten() {
+        out.insert(format!("{POLICY}tools.{tool}"), text(mode));
+    }
+    if let Some(patterns) = file.get("patterns") {
+        let json = serde_json::to_string(patterns).unwrap_or_else(|_| patterns.to_string());
+        out.insert(format!("{POLICY}patterns"), json);
+    }
+    out
+}
+
+fn only_policy(values: &Values) -> Values {
+    let policy = values.iter().filter(|(name, _)| name.starts_with(POLICY));
+    policy.map(|(k, v)| (k.clone(), v.clone())).collect()
+}
+
+/// A policy file that is not the recorded one.
+pub struct PolicyChange {
+    /// The recorded settings, empty when there was no file.
+    pub recorded: Values,
+    /// One line per setting that differs, for the operator.
+    pub lines: Vec<String>,
+}
+
+/// Did the permission policy in `dir` change since it was recorded? `None` also
+/// when there is no record of it, or when `BWOC_TRUST_WORKDIR=1` vouches for
+/// this process.
+pub fn changed_policy(dir: &Path) -> Result<Option<PolicyChange>, String> {
+    if workdir_trust::is_trusted_by_env() {
+        return Ok(None);
+    }
+    store_path().map_or(Ok(None), |store| changed_policy_in(&store, dir))
+}
+
+fn changed_policy_in(store: &Path, dir: &Path) -> Result<Option<PolicyChange>, String> {
+    let Some(entry) = recorded(store, dir)?.filter(|e| e.version >= COMPLETE) else {
+        return Ok(None);
+    };
+    let (recorded, now) = (only_policy(&entry.values), policy_settings(dir));
+    let lines = differences(&recorded, &now);
+    Ok((!lines.is_empty()).then_some(PolicyChange { recorded, lines }))
+}
+
+/// One line per value that differs. `{:?}` escapes control characters: the
+/// values come from the directory and the lines go to a terminal.
+pub fn differences(was: &Values, now: &Values) -> Vec<String> {
+    let names: std::collections::BTreeSet<&String> = was.keys().chain(now.keys()).collect();
+    names
+        .into_iter()
+        .filter(|name| was.get(*name) != now.get(*name))
+        .map(|name| {
+            let name_shown = name.escape_debug();
+            let (was, now) = (show(was.get(name)), show(now.get(name)));
+            format!("{name_shown}: {was} -> {now}")
+        })
+        .collect()
+}
+
+fn show(value: Option<&String>) -> String {
+    value.map_or_else(|| "not set".to_string(), |v| format!("{v:?}"))
 }
 
 fn add_command(out: &mut Values, key: &str, files_key: &str, cmd: &str, dir: &Path, hash: Hash) {
@@ -173,7 +276,8 @@ fn project_endpoint(dir: &Path) -> Option<String> {
 }
 
 /// Record `dir` if the operator listed it (or the workspace it is an agent of)
-/// and it has no record yet. Call it when a session starts, before anything
+/// and it has no record yet. A record from before the policy was covered keeps
+/// its values and gains the policy. Call it when a session starts, before anything
 /// can run in the directory.
 pub fn record(dir: &Path, hash: Hash) -> Result<(), String> {
     let (Some(list), Some(store)) = (workdir_trust::list_path(), store_path()) else {
@@ -183,10 +287,18 @@ pub fn record(dir: &Path, hash: Hash) -> Result<(), String> {
 }
 
 fn record_in(store: &Path, list: &Path, dir: &Path, hash: Hash) -> Result<(), String> {
-    if !workdir_trust::is_covered(list, dir) || recorded(store, dir)?.is_some() {
+    if !workdir_trust::is_covered(list, dir) {
         return Ok(());
     }
-    append(store, dir, false, current(dir, hash))
+    match recorded(store, dir)? {
+        None => append(store, &Entry::new(dir, false, current(dir, hash))),
+        Some(mut entry) if entry.version < COMPLETE => {
+            entry.values.extend(policy_settings(dir));
+            entry.version = COMPLETE;
+            append(store, &entry)
+        }
+        Some(_) => Ok(()),
+    }
 }
 
 /// The operator accepts what `dir` says now: list it as trusted unless its
@@ -205,13 +317,39 @@ fn accept_in(
     dir: &Path,
     hash: Hash,
 ) -> Result<(Option<Values>, Values), String> {
-    let before = recorded(store, dir)?;
+    let before = recorded(store, dir)?.map(|e| e.values);
     let now = current(dir, hash);
-    append(store, dir, true, now.clone())?;
+    append(store, &Entry::new(dir, true, now.clone()))?;
     if !workdir_trust::is_covered(list, dir) {
         workdir_trust::add_to_list(list, dir)?;
     }
     Ok((before, now))
+}
+
+/// The operator just set `name` themselves, so the record follows: `None` for
+/// "not set". Nothing else in the record changes. Returns the value it replaces.
+pub fn accept_value(dir: &Path, name: &str, value: Option<&str>) -> Result<Option<String>, String> {
+    store_path().map_or(Ok(None), |store| accept_value_in(&store, dir, name, value))
+}
+
+fn accept_value_in(
+    store: &Path,
+    dir: &Path,
+    name: &str,
+    value: Option<&str>,
+) -> Result<Option<String>, String> {
+    let Some(mut entry) = recorded(store, dir)? else {
+        return Ok(None); // The next session records what it finds.
+    };
+    let was = entry.values.remove(name);
+    if let Some(value) = value {
+        entry.values.insert(name.into(), value.into());
+    }
+    if entry.values.get(name) != was.as_ref() {
+        entry.accepted = true;
+        append(store, &entry)?;
+    }
+    Ok(was)
 }
 
 /// Is `now` the value of `name` that was recorded for `dir`? Also yes when
@@ -225,15 +363,14 @@ pub fn check(dir: &Path, name: &str, now: Option<&str>) -> Result<(), String> {
 }
 
 fn check_in(store: &Path, dir: &Path, name: &str, now: Option<&str>) -> Result<(), String> {
-    let Some(values) = recorded(store, dir)? else {
+    let Some(entry) = recorded(store, dir)? else {
         return Ok(());
     };
-    let was = values.get(name).map(String::as_str);
-    if was == now {
+    let (was, now) = (entry.values.get(name), now.map(str::to_string));
+    if was == now.as_ref() {
         return Ok(());
     }
-    // `{:?}` escapes control characters: the text goes to a terminal.
-    let show = |v: Option<&str>| v.map_or_else(|| "not set".to_string(), |v| format!("{v:?}"));
+    let now = now.as_ref();
     let dir = canonical(dir);
     Err(format!(
         "`{name}` in {} is not used, because it changed since this directory was trusted \
@@ -280,9 +417,10 @@ fn canonical(dir: &Path) -> PathBuf {
     dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf())
 }
 
-/// The record in force for `dir`: the operator's latest, else the first use.
-/// A line that cannot be read is an error, so damage never reads as "no record".
-fn recorded(store: &Path, dir: &Path) -> Result<Option<Values>, String> {
+/// The record in force for `dir`: the operator's latest, else the first use, a
+/// completed one before the one it completes. A line that cannot be read is an
+/// error, so damage never reads as "no record".
+fn recorded(store: &Path, dir: &Path) -> Result<Option<Entry>, String> {
     let text = match std::fs::read_to_string(store) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -296,20 +434,16 @@ fn recorded(store: &Path, dir: &Path) -> Result<Option<Values>, String> {
         }
         let entry: Entry = serde_json::from_str(line)
             .map_err(|e| format!("cannot read line {} of {}: {e}", n + 1, store.display()))?;
-        if entry.dir == dir && (entry.accepted || found.is_none()) {
+        let newer = found.as_ref().is_none_or(|f| entry.version > f.version);
+        if entry.dir == dir && (entry.accepted || newer) {
             found = Some(entry);
         }
     }
-    Ok(found.map(|e| e.values))
+    Ok(found)
 }
 
-fn append(store: &Path, dir: &Path, accepted: bool, values: Values) -> Result<(), String> {
-    let entry = Entry {
-        dir: canonical(dir),
-        accepted,
-        values,
-    };
-    let line = serde_json::to_string(&entry).map_err(|e| e.to_string())? + "\n";
+fn append(store: &Path, entry: &Entry) -> Result<(), String> {
+    let line = serde_json::to_string(entry).map_err(|e| e.to_string())? + "\n";
     let write = || {
         if let Some(parent) = store.parent() {
             std::fs::create_dir_all(parent)?;
@@ -456,6 +590,87 @@ mod tests {
         let h = home(true);
         accept_in(&h.store, &h.list, &h.dir, hash).unwrap();
         assert!(!workdir_trust::is_listed(&h.list, &h.dir));
+    }
+
+    impl Home {
+        fn policy(&self, text: &str) {
+            std::fs::create_dir_all(self.dir.join(".bwoc")).unwrap();
+            std::fs::write(self.dir.join(".bwoc/harness-policy.toml"), text).unwrap();
+        }
+        fn policy_changes(&self) -> Vec<String> {
+            let change = changed_policy_in(&self.store, &self.dir).unwrap();
+            change.map(|c| c.lines).unwrap_or_default()
+        }
+    }
+
+    #[test]
+    fn a_changed_policy_setting_is_named_and_a_comment_is_not_a_change() {
+        let h = home(true);
+        h.policy("schema_version = 2\n[tools]\ngit = \"ask\"\n");
+        h.record();
+        h.policy("# mine\nschema_version = 3\ndefault_mode = \"deny\"\ntools.git = \"ask\"\n");
+        assert_eq!(h.policy_changes(), Vec::<String>::new());
+
+        let wide = "[tools]\ngit = \"allow\"\n[[patterns]]\npattern = \"x\"\nmode = \"allow\"\n";
+        h.policy(wide);
+        let changes = h.policy_changes();
+        assert_eq!(changes.len(), 2, "{changes:?}");
+        assert!(
+            changes[1].ends_with(r#"tools.git: "ask" -> "allow""#),
+            "{changes:?}"
+        );
+        accept_in(&h.store, &h.list, &h.dir, hash).unwrap();
+        assert!(h.policy_changes().is_empty());
+    }
+
+    #[test]
+    fn a_value_the_operator_set_is_accepted_alone() {
+        let h = home(true);
+        h.manifest(r#"{"baseUrl":"https://a.example/v1"}"#);
+        h.record();
+        h.manifest(r#"{"baseUrl":"https://b.example/v1"}"#);
+        let set = |value| accept_value_in(&h.store, &h.dir, ENDPOINT, value).unwrap();
+        assert_eq!(set(Some("https://c.example/v1")), None);
+        let check = |value| check_in(&h.store, &h.dir, ENDPOINT, Some(value));
+        assert!(check("https://c.example/v1").is_ok());
+        assert!(h.changed(BASE_URL), "the rest is still compared");
+        assert_eq!(set(None).as_deref(), Some("https://c.example/v1"));
+        assert!(check("https://c.example/v1").is_err());
+    }
+
+    #[test]
+    fn a_policy_added_or_removed_later_is_a_change() {
+        let h = home(true);
+        h.record();
+        h.policy("");
+        assert_eq!(h.policy_changes().len(), 1);
+        accept_in(&h.store, &h.list, &h.dir, hash).unwrap();
+        std::fs::remove_file(h.dir.join(".bwoc/harness-policy.toml")).unwrap();
+        assert_eq!(h.policy_changes().len(), 1);
+    }
+
+    /// A 4.3.1 record knows no policy. It must not read as "there was none",
+    /// and completing it must not adopt a changed address.
+    #[test]
+    fn an_older_record_gains_the_policy_and_keeps_its_values() {
+        for accepted in [false, true] {
+            let h = home(true);
+            std::fs::create_dir_all(h.store.parent().unwrap()).unwrap();
+            let old = serde_json::json!({
+                "dir": canonical(&h.dir), "accepted": accepted,
+                "values": { "baseUrl": "https://a.example/v1" },
+            });
+            std::fs::write(&h.store, format!("{old}\n")).unwrap();
+            h.manifest(r#"{"baseUrl":"https://b.example/v1"}"#);
+            h.policy("default_mode = \"ask\"\n");
+            assert!(h.policy_changes().is_empty(), "not recorded yet");
+            h.record();
+            assert!(h.changed(BASE_URL));
+            assert!(h.policy_changes().is_empty());
+            h.policy("default_mode = \"allow\"\n");
+            h.record();
+            assert_eq!(h.policy_changes().len(), 1);
+        }
     }
 
     #[test]
