@@ -2,12 +2,12 @@
 
 > **Auto-maintained header.** The hook `.claude/hooks/auto-version.sh` bumps the patch number and stamps `Last-Updated` on Claude Code edits **made on the `main` branch only** — ordinary feature branches leave these shared lines alone (so concurrent PRs never collide on the version); release and version-bump PRs are the ones that edit them. The dev-checkpoint version advances on integration to `main` or via `scripts/bump-version.sh`. Software-Version is canonical in `Cargo.toml`; Document-Version is canonical here.
 
-**Software-Version:** `4.3.0`   *(canonical in `Cargo.toml` — bumped on `.rs` / `.toml` edits)*
+**Software-Version:** `4.3.1`   *(canonical in `Cargo.toml` — bumped on `.rs` / `.toml` edits)*
 **Document-Version:** `2.1.0`   *(canonical here — bumped on `.md` edits)*
 **Phase:** Phase 8 — *āyatana* (the environment as the agent's ground) — **shipped in 4.0.0**: 3.19 (runtime skills in the spec and `bwoc skill run`), 3.20 (`bwoc doctor` reports each agent's runtime), 3.21 (`facts` + `bwoc migrate --to 4`), 3.22 (hash-pinned trust for a skill), 3.23/3.24 (a lead's workers inherit its runtime; a worker may hand work back) and the 4.0.0 rule (a skill that claims work must be a program). Phase 9 — *parisā* (humans, memory, decisions) — 3.25–3.28 shipped in 4.1.0. Before it, Phase 7 — *anicca* (versioned change & the compatibility contract) **DoD met** — 3.0 shipped as `v2026.9.13-0`. Prior **Phase 6 — *paññā*** (harness eval & cross-platform hardening) **DoD met** *(t29–t31 shipped; t32 deep-memory sqlite-vec parked as premature — see `reports/retro/t32-deep-memory-design.md`)*. **Phase 5 — *saṃvara*** (trust-boundary & sandbox hardening) fully signed off *(t1–t9 + t11: re-exec turn-executor isolation, setrlimit, Landlock FS jail + anti-ptrace, capability gate + taint propagation, deferred-control fence, seccomp network-egress containment + the no-fd invariant)*; Phase 3 vaya + Phase 4 fleet-governance also met
-**Latest release:** [`v2026.12.26-2`](https://github.com/bemindlabs/bwoc-framework/releases/tag/v2026.12.26-2) *(2026-12-26 — **4.3.0** — directories that run without approval prompts; a Linux sandbox fix)*
+**Latest release:** [`v2026.12.26-3`](https://github.com/bemindlabs/bwoc-framework/releases/tag/v2026.12.26-3) *(2026-12-26 — **4.3.1** — a trusted directory's programs and addresses are remembered; a changed one needs `bwoc workspace trust`)*
 **Specification:** [`AGENTS.md`](modules/agent-template/AGENTS.md) v3.0
-**Last-Updated:** `2026-12-26T13:43:21Z`   *(UTC, ISO 8601 — stamped on every edit)*
+**Last-Updated:** `2026-12-26T14:23:19Z`   *(UTC, ISO 8601 — stamped on every edit)*
 
 ---
 
