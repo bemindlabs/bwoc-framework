@@ -261,12 +261,9 @@ pub fn run_team_say(
         eprintln!("bwoc team say: no workspace found; pass --workspace or run `bwoc init`");
         return 2;
     };
-    let team_path = team_task_dir(&workspace, &team_id).join("team.toml");
-    if !team_path.is_file() {
-        eprintln!(
-            "bwoc team say: no team `{team_id}` at {}",
-            team_path.display()
-        );
+    // Also rejects an id that is not a plain name, before it joins a path.
+    if let Err(e) = load_team(&workspace, &team_id) {
+        eprintln!("bwoc team say: {e}");
         return 2;
     }
     let message = match bwoc_core::team::TeamChatMessage::from_human(&as_human, &text) {
@@ -298,8 +295,12 @@ pub fn run_team_say(
         Ok(()) => {
             if json {
                 println!(
-                    "{{\"team\":\"{}\",\"from\":\"{}\",\"kind\":\"human\"}}",
-                    team_id, message.from
+                    "{}",
+                    serde_json::json!({
+                        "team": team_id,
+                        "from": message.from,
+                        "kind": message.kind,
+                    })
                 );
             } else {
                 println!("said as {} → {}", message.from, log.display());
@@ -1035,6 +1036,42 @@ mod tests {
             assert!(err.contains("invalid team id"), "{bad:?}: {err}");
         }
         assert!(team::is_path_segment("core-team"));
+    }
+
+    #[test]
+    fn a_person_can_post_to_a_team_that_team_create_made() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path().to_path_buf();
+        let say = |team: &str| {
+            run_team_say(
+                Some(ws.clone()),
+                team.into(),
+                "ship it".into(),
+                "Kla \"K\"".into(),
+                true,
+            )
+        };
+        assert_eq!(say("squad"), 2, "no such team yet");
+        assert_eq!(
+            run_team_create(
+                Some(ws.clone()),
+                "squad".into(),
+                vec!["agent-a".into()],
+                false
+            ),
+            0
+        );
+        assert_eq!(say("squad"), 0);
+
+        let log = fs::read_to_string(team_chat_jsonl_path(&ws, "squad")).unwrap();
+        let msgs = team::parse_chat(&log).unwrap();
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(msgs[0].from, "Kla \"K\"");
+        assert_eq!(msgs[0].kind, team::SpeakerKind::Human);
+
+        for bad in ["../squad", "a/b", ".."] {
+            assert_eq!(say(bad), 2, "{bad:?}");
+        }
     }
 
     #[test]
