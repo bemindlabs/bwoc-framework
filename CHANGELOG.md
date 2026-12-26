@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [v2026.12.26-2] — 2026-12-26 — 4.3.0
+
+**Agents that work with nobody at the keyboard, and a sandbox fix** — a directory you list runs without approval prompts. Upgrade on Linux: a sandboxed command could empty files outside its working directory.
+
 ### Added
 
 - **Directories that run with no approval prompts.** List a directory in `~/.bwoc/unattended.toml` and a session there never asks: an `ask` becomes a denial, and the gated tools you name (`run_command`, for example) may run after the agent has read a file, which until now needed a person in chat and was refused in `bwoc run`. The gate still closes once content from outside reaches the session, and a command there cannot write `.bwoc/` or `config.manifest.json`. Linux only for the named tools. Without the file nothing changes. See HARNESS, "Unattended directories".
