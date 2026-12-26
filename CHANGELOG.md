@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [v2026.12.26-3] — 2026-12-26 — 4.3.1
+
+**A trusted directory remembers what it said** — a program or provider address that its files name is not used if it changed since, until you accept it with `bwoc workspace trust`. Upgrade if an agent works in a directory you trust.
+
 ### Security
 
 - **A trusted directory cannot change what runs outside the sandbox.** Trusting a directory lets its `deepMemoryCmd` run and its `baseUrl` and project `endpoint` receive the provider key. Those are values in its own files, and a command an agent ran there could edit them for the next session. The harness now records them in `~/.bwoc/trusted-values.jsonl` when a session first starts there, with the content of any program in the directory that they run, and a value that changed is not used until you accept it. The first session after upgrading records what is there, so look at those values once.
