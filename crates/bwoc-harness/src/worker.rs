@@ -52,8 +52,8 @@ pub struct WorkerSpec {
     pub skills: Vec<PathBuf>,
     /// How deep this worker sits in the task tree, and the deepest level the
     /// tree may reach. A worker below the limit is told it may decompose its
-    /// task into `<worktree>/.bwoc/subtasks.jsonl`, which the queue drains as
-    /// tasks of its own (Phase 8, 3.24).
+    /// task into `<worktree>/.bwoc/subtasks.jsonl`, which the lead runs as
+    /// tasks of their own (Phase 8, 3.24).
     pub depth: u8,
     pub max_depth: u8,
 }
@@ -76,11 +76,8 @@ pub struct WorkerConfig {
     /// workers inherit its runtime — otherwise a skill-capable agent spawns
     /// workers that cannot use any skill (Phase 8, recursive harnessing).
     pub skills: Vec<PathBuf>,
-    /// Where child worktrees are cut from, and the deepest level a task tree
-    /// may reach. `max_depth = 0` means a worker never decomposes; a positive
-    /// depth lets a worker hand work back to the queue instead of doing it.
-    pub repo_root: Option<PathBuf>,
-    pub worktree_base: Option<PathBuf>,
+    /// The deepest level a task tree may reach. `0` means a worker never
+    /// decomposes; a positive depth lets it hand work back to the lead.
     pub max_depth: u8,
 }
 
@@ -95,8 +92,6 @@ impl Default for WorkerConfig {
             cost_per_1m: None,
             vetted_mode: None,
             skills: Vec::new(),
-            repo_root: None,
-            worktree_base: None,
             max_depth: 0,
         }
     }
@@ -166,18 +161,18 @@ impl SubprocessRunner {
     }
 }
 
-/// Build the `bwoc-harness` worker argv for `spec`.
-///
-/// Pure (no process spawn) so the flag-propagation logic is unit-testable:
-/// every scalar lead flag is forwarded only when set, leaving an unset flag at
-/// the worker's own default rather than pinning it to a sentinel.
-/// What a worker is told when it may hand work back: the exact file the queue
+/// What a worker is told when it may hand work back: the exact file the lead
 /// reads after the worker exits, and the shape of a line in it.
 pub const SUBTASK_HINT: &str = "\n\nIf this task is too large for one pass, write \
 `.bwoc/subtasks.jsonl` in your worktree — one JSON object per line, \
 {\"id\": \"kebab-case-id\", \"title\": \"what to do\"} — and each line becomes a task of \
 its own. Do not write that file unless you mean it: those tasks run.";
 
+/// Build the `bwoc-harness` worker argv for `spec`.
+///
+/// Pure (no process spawn) so the flag-propagation logic is unit-testable:
+/// every scalar lead flag is forwarded only when set, leaving an unset flag at
+/// the worker's own default rather than pinning it to a sentinel.
 fn build_worker_argv(spec: &WorkerSpec) -> Vec<OsString> {
     // OsString end-to-end so the worktree path is passed verbatim (a lossy
     // `to_string_lossy()` could corrupt a non-UTF8 path and point the worker at

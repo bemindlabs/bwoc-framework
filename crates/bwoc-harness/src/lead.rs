@@ -18,8 +18,14 @@
 //! Claim/complete/unclaim and the summary are only ever touched from the single
 //! lead task across `.await` points — never in parallel — so the parallelism is
 //! confined to the queue's worker pool, each worker in its own worktree.
+//!
+//! With `--lead-depth`, a finished worker may hand tasks back. The lead runs
+//! them like its own — it waits for them, reviews them, counts them, and tears
+//! their worktrees down — but they are not on the shared list, so there is no
+//! claim to take or release.
 
-use std::path::PathBuf;
+use std::collections::{HashSet, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use futures_util::stream::{FuturesUnordered, StreamExt};
@@ -124,7 +130,8 @@ pub struct LeadConfig {
     pub worker: WorkerConfig,
     /// Queue concurrency capacity.
     pub capacity: usize,
-    /// Maximum tasks to process this invocation; `0` = no cap (drain).
+    /// Maximum tasks to process this invocation, handed-back ones included;
+    /// `0` = no cap (drain).
     pub max_tasks: usize,
     /// Designated peer reviewer agent id (HV3-3c). When `Some` and different
     /// from `agent_id`, each successful worker's diff is routed to the injected
@@ -172,11 +179,21 @@ pub async fn run_lead(
     // this one task (across `.await` points, never in parallel), so there is no
     // shared-state race; the actual parallelism is the queue's worker pool.
     let cap = cfg.capacity.max(1);
-    let mut pending = source
-        .list_tasks()
-        .into_iter()
-        .filter(|t| t.state == TaskState::Pending);
-    // Each in-flight entry resolves to (task, worktree, worker-result).
+    let tasks = source.list_tasks();
+    // An id names a worktree directory, so a handed-back task may not reuse one:
+    // `git_worktree_add` would remove the worktree a sibling is working in.
+    let mut taken: HashSet<String> = tasks.iter().map(|t| t.id.clone()).collect();
+    let mut pending = tasks.into_iter().filter(|t| t.state == TaskState::Pending);
+    // Tasks workers handed back, with their depth. They exist only here, so
+    // they run before the next listed task, which is safe on disk.
+    let mut handed_back: VecDeque<(Task, u8)> = VecDeque::new();
+    // Only a listed task (depth 0) holds a claim to release.
+    let release = |task: &Task, depth: u8| {
+        if depth == 0 {
+            let _ = source.unclaim(&task.id, &cfg.agent_id);
+        }
+    };
+    // Each in-flight entry resolves to (task, depth, worktree, worker-result).
     let mut inflight = FuturesUnordered::new();
 
     loop {
@@ -185,11 +202,16 @@ pub async fn run_lead(
             if cfg.max_tasks != 0 && summary.claimed >= cfg.max_tasks {
                 break;
             }
-            let Some(task) = pending.next() else { break };
-            // Claim — skips blocked/already-claimed tasks.
-            if source.claim(&task.id, &cfg.agent_id).is_err() {
-                continue;
-            }
+            let (task, depth) = if let Some(child) = handed_back.pop_front() {
+                child
+            } else {
+                let Some(task) = pending.next() else { break };
+                // Claim — skips blocked/already-claimed tasks.
+                if source.claim(&task.id, &cfg.agent_id).is_err() {
+                    continue;
+                }
+                (task, 0)
+            };
             summary.claimed += 1;
 
             let worktree = cfg.worktree_base.join(&task.id);
@@ -198,31 +220,32 @@ pub async fn run_lead(
                     "[bwoc-harness] lead: worktree add failed for `{}`: {e}",
                     task.id
                 );
-                let _ = source.unclaim(&task.id, &cfg.agent_id);
+                release(&task, depth);
                 summary.failed += 1;
                 continue;
             }
+            // Only what this worker writes counts, not a copy someone committed.
+            let _ = std::fs::remove_file(worktree.join(SUBTASKS_FILE));
 
             let (tx, rx) = oneshot::channel();
             let item = WorkItem {
                 task: task.clone(),
                 worktree_path: worktree.clone(),
                 result_tx: tx,
-                // The lead submits every task at the root of the tree.
-                depth: 0,
+                depth,
             };
             if let Err(e) = queue.submit(item).await {
                 eprintln!("[bwoc-harness] lead: submit failed for `{}`: {e}", task.id);
                 let _ = git_worktree_remove(&cfg.repo_root, &worktree);
-                let _ = source.unclaim(&task.id, &cfg.agent_id);
+                release(&task, depth);
                 summary.failed += 1;
                 continue;
             }
-            inflight.push(async move { (task, worktree, rx.await) });
+            inflight.push(async move { (task, depth, worktree, rx.await) });
         }
 
         // Drain one completed worker (or stop when nothing is left).
-        let Some((task, worktree, res)) = inflight.next().await else {
+        let Some((task, depth, worktree, res)) = inflight.next().await else {
             break;
         };
         match res {
@@ -257,23 +280,44 @@ pub async fn run_lead(
                 match verdict {
                     Some(v) if !v.approved => {
                         eprintln!(
-                            "[bwoc-harness] lead: `{}` REJECTED by reviewer `{}` — {} (re-queued)",
+                            "[bwoc-harness] lead: `{}` REJECTED by reviewer `{}` — {} ({})",
                             task.id,
                             cfg.reviewer.as_deref().unwrap_or(""),
-                            v.feedback
+                            v.feedback,
+                            if depth == 0 {
+                                "re-queued"
+                            } else {
+                                "worktree kept"
+                            }
                         );
-                        let _ = source.unclaim(&task.id, &cfg.agent_id);
+                        release(&task, depth);
                         // Keep the worktree so the next claimer (and a human) can
                         // see the rejected diff and the feedback.
                         summary.rejected += 1;
                     }
                     _ => {
                         // Approved, or no gate — complete and tear down (Anattā).
-                        if let Err(e) = source.complete(&task.id, &cfg.agent_id) {
-                            eprintln!(
-                                "[bwoc-harness] lead: complete failed for `{}`: {e}",
-                                task.id
-                            );
+                        if depth == 0 {
+                            if let Err(e) = source.complete(&task.id, &cfg.agent_id) {
+                                eprintln!(
+                                    "[bwoc-harness] lead: complete failed for `{}`: {e}",
+                                    task.id
+                                );
+                            }
+                        }
+                        if depth < cfg.worker.max_depth {
+                            for (id, title) in read_subtasks(&worktree) {
+                                if taken.insert(id.clone()) {
+                                    handed_back
+                                        .push_back((Task::new(id, title, Vec::new()), depth + 1));
+                                } else {
+                                    eprintln!(
+                                        "[bwoc-harness] subtasks: `{}` handed back `{id}`, \
+                                         an id already in use — skipped",
+                                        task.id
+                                    );
+                                }
+                            }
                         }
                         let _ = git_worktree_remove(&cfg.repo_root, &worktree);
                         summary.completed += 1;
@@ -282,21 +326,94 @@ pub async fn run_lead(
             }
             Ok(Err(e)) => {
                 eprintln!("[bwoc-harness] lead: worker for `{}` failed: {e}", task.id);
-                let _ = source.unclaim(&task.id, &cfg.agent_id);
+                release(&task, depth);
                 // Leave the worktree in place for post-mortem inspection; a
                 // later re-claim self-heals it (see `git_worktree_add`).
                 summary.failed += 1;
             }
             Err(_) => {
                 // Worker channel dropped (queue cancelled / worker panicked).
-                let _ = source.unclaim(&task.id, &cfg.agent_id);
+                release(&task, depth);
                 summary.failed += 1;
             }
         }
     }
 
+    // `max_tasks` can stop the drain with handed-back tasks left. They are on no
+    // list a later run could read, so say which ones and count them as failed.
+    if !handed_back.is_empty() {
+        let ids: Vec<_> = handed_back.iter().map(|(t, _)| t.id.as_str()).collect();
+        eprintln!(
+            "[bwoc-harness] lead: --max-tasks reached; not run: {}",
+            ids.join(", ")
+        );
+        summary.failed += handed_back.len();
+    }
+
     queue.cancel();
     Ok(summary)
+}
+
+/// Where a worker writes the tasks it hands back, relative to its worktree.
+const SUBTASKS_FILE: &str = ".bwoc/subtasks.jsonl";
+
+fn read_subtasks(worktree: &Path) -> Vec<(String, String)> {
+    std::fs::read_to_string(worktree.join(SUBTASKS_FILE))
+        .map(|body| parse_subtasks(&body))
+        .unwrap_or_default()
+}
+
+/// Read a subtask file body into `(id, title)` pairs. One JSON object per line.
+///
+/// A line that is not JSON, lacks `id`/`title`, or carries an id that could not
+/// be a directory name is reported and dropped — the rest of the decomposition
+/// still runs. The id is validated here because it becomes a worktree path.
+fn parse_subtasks(body: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for (n, line) in body.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let parsed: serde_json::Value = match serde_json::from_str(line) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!(
+                    "[bwoc-harness] subtasks: line {} is not JSON ({e}) — skipped",
+                    n + 1
+                );
+                continue;
+            }
+        };
+        let (Some(id), Some(title)) = (
+            parsed.get("id").and_then(|v| v.as_str()),
+            parsed.get("title").and_then(|v| v.as_str()),
+        ) else {
+            eprintln!(
+                "[bwoc-harness] subtasks: line {} has no `id`/`title` — skipped",
+                n + 1
+            );
+            continue;
+        };
+        if !is_task_id(id) {
+            eprintln!("[bwoc-harness] subtasks: `{id}` is not a kebab-case id — skipped");
+            continue;
+        }
+        out.push((id.to_string(), title.to_string()));
+    }
+    out
+}
+
+/// `kebab-case`, at most 64 characters — the same shape a task id has, because
+/// it becomes a worktree directory name.
+fn is_task_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && !id.starts_with('-')
+        && !id.ends_with('-')
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 // ---------------------------------------------------------------------------
@@ -655,6 +772,201 @@ mod tests {
 
     fn pending(id: &str) -> Task {
         Task::new(id, format!("task {id}"), vec![])
+    }
+
+    /// Runner that hands `lines` back from every task named in `splits`, and
+    /// records what ran, at which depth.
+    struct SplittingRunner {
+        splits: Vec<&'static str>,
+        lines: String,
+        ran: Arc<std::sync::Mutex<Vec<(String, u8)>>>,
+    }
+    #[async_trait]
+    impl SpawnRunner for SplittingRunner {
+        async fn run(&self, spec: &WorkerSpec) -> HarnessResult<()> {
+            // Long enough that a lead which does not wait for children exits first.
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            assert!(spec.worktree.exists(), "{} lost its worktree", spec.task_id);
+            self.ran
+                .lock()
+                .unwrap()
+                .push((spec.task_id.clone(), spec.depth));
+            if self.splits.contains(&spec.task_id.as_str()) {
+                let dir = spec.worktree.join(".bwoc");
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(dir.join("subtasks.jsonl"), &self.lines).unwrap();
+            }
+            Ok(())
+        }
+    }
+
+    fn subtask_lines(ids: &[&str]) -> String {
+        ids.iter()
+            .map(|id| format!("{{\"id\":\"{id}\",\"title\":\"do {id}\"}}\n"))
+            .collect()
+    }
+
+    /// Run the lead over `roots`, splitting `splits` into `lines`. The timeout
+    /// turns a deadlock into a failure.
+    async fn lead_with_splits(
+        roots: &[&str],
+        splits: Vec<&'static str>,
+        lines: String,
+        tweak: impl FnOnce(&mut LeadConfig),
+    ) -> (LeadSummary, Vec<(String, u8)>, TempDir) {
+        let repo = temp_repo();
+        let mut cfg = lead_cfg(&repo);
+        cfg.capacity = 1;
+        cfg.worker.max_depth = 1;
+        tweak(&mut cfg);
+        let source = InMemoryTaskSource::new(roots.iter().map(|id| pending(id)).collect());
+        let ran = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let runner = Arc::new(SplittingRunner {
+            splits,
+            lines,
+            ran: Arc::clone(&ran),
+        });
+        let summary = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            run_lead(
+                &source,
+                runner,
+                Arc::new(crate::review::AlwaysApprove),
+                &cfg,
+            ),
+        )
+        .await
+        .expect("the lead must not hang")
+        .unwrap();
+        let ran = ran.lock().unwrap().clone();
+        (summary, ran, repo)
+    }
+
+    #[tokio::test]
+    async fn lead_waits_for_every_task_a_worker_handed_back() {
+        let ids = ["c1", "c2", "c3", "c4"];
+        let (summary, ran, repo) =
+            lead_with_splits(&["root"], vec!["root"], subtask_lines(&ids), |_| {}).await;
+        let mut expected = vec![("root".to_string(), 0)];
+        expected.extend(ids.map(|id| (id.to_string(), 1)));
+        assert_eq!(ran, expected);
+        assert_eq!((summary.claimed, summary.completed), (5, 5));
+        for id in ids {
+            assert!(!repo.path().join(".worktrees").join(id).exists(), "{id}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_handed_back_task_cannot_take_another_tasks_worktree() {
+        // `b` is a sibling still to run, `a` is the task handing it back.
+        let (summary, ran, _repo) = lead_with_splits(
+            &["a", "b"],
+            vec!["a"],
+            subtask_lines(&["b", "a", "new", "new"]),
+            |cfg| cfg.capacity = 2,
+        )
+        .await;
+        let mut names: Vec<_> = ran.iter().map(|(id, _)| id.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["a", "b", "new"]);
+        assert_eq!((summary.completed, summary.failed), (3, 0));
+    }
+
+    #[tokio::test]
+    async fn handed_back_tasks_count_toward_max_tasks() {
+        let (summary, ran, _repo) = lead_with_splits(
+            &["root"],
+            vec!["root"],
+            subtask_lines(&["c1", "c2", "c3"]),
+            |cfg| cfg.max_tasks = 2,
+        )
+        .await;
+        assert_eq!(ran.len(), 2);
+        assert_eq!(
+            summary,
+            LeadSummary {
+                claimed: 2,
+                completed: 2,
+                failed: 2, // c2 and c3 never ran
+                rejected: 0,
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn a_worker_at_the_depth_limit_hands_nothing_back() {
+        let (_, ran, _repo) = lead_with_splits(
+            &["root"],
+            vec!["root", "c1"],
+            subtask_lines(&["c1", "c2"]),
+            |_| {},
+        )
+        .await;
+        // `c1` writes the file too, but at depth 1 of 1 nobody reads it.
+        assert_eq!(ran.len(), 3, "{ran:?}");
+        let (_, ran, _repo) =
+            lead_with_splits(&["root"], vec!["root"], subtask_lines(&["c1"]), |cfg| {
+                cfg.worker.max_depth = 0
+            })
+            .await;
+        assert_eq!(ran.len(), 1, "{ran:?}");
+    }
+
+    #[tokio::test]
+    async fn a_committed_subtask_file_starts_nothing() {
+        let (_, ran, _repo) = lead_with_splits(&["root"], vec![], String::new(), |cfg| {
+            let dir = cfg.repo_root.join(".bwoc");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("subtasks.jsonl"), subtask_lines(&["old"])).unwrap();
+            for args in [&["add", "-f", "."][..], &["commit", "-q", "-m", "stray"]] {
+                let done = Command::new("git")
+                    .arg("-C")
+                    .arg(&cfg.repo_root)
+                    .args(args)
+                    .output();
+                assert!(done.unwrap().status.success(), "git {args:?}");
+            }
+        })
+        .await;
+        assert_eq!(ran, [("root".to_string(), 0)]);
+    }
+
+    #[test]
+    fn parse_subtasks_keeps_valid_lines_and_drops_the_rest() {
+        let body = "{\"id\":\"split-a\",\"title\":\"first half\"}\n\
+                    \n\
+                    {\"id\":\"split-b\"}\n\
+                    not json\n\
+                    {\"id\":\"Bad/Path\",\"title\":\"escape\"}\n\
+                    {\"id\":\"split-c\",\"title\":\"third\"}\n";
+        let got = parse_subtasks(body);
+        assert_eq!(
+            got,
+            vec![
+                ("split-a".to_string(), "first half".to_string()),
+                ("split-c".to_string(), "third".to_string()),
+            ],
+            "valid lines survive, malformed ones are dropped"
+        );
+    }
+
+    #[test]
+    fn task_ids_are_kebab_case_and_bounded() {
+        for ok in ["a", "split-a", "t1", "long-but-fine-id"] {
+            assert!(is_task_id(ok), "{ok} should be accepted");
+        }
+        for bad in [
+            "",
+            "-lead",
+            "trail-",
+            "Upper",
+            "with space",
+            "a/b",
+            "..",
+            &"x".repeat(65),
+        ] {
+            assert!(!is_task_id(bad), "{bad:?} must be rejected");
+        }
     }
 
     /// Runner that writes a real result envelope into the worktree before

@@ -201,8 +201,8 @@ struct Args {
     skill_args: Option<String>,
 
     /// How deep a task tree may go. A worker below the limit may hand work back
-    /// by writing `.bwoc/subtasks.jsonl` in its worktree; the queue runs each
-    /// line as a task of its own, in its own worktree, with the skills, model
+    /// by writing `.bwoc/subtasks.jsonl` in its worktree; the lead runs each
+    /// line as a task of its own (counted by `--max-tasks`), in its own worktree, with the skills, model
     /// and budget that worker was given. `0` (default) keeps a flat tree; a
     /// positive value lets one agent's task become a team's work (Phase 8, 3.24).
     #[arg(long = "lead-depth", default_value_t = 0)]
@@ -1023,11 +1023,7 @@ async fn run_lead_mode(args: &Args, workdir: &std::path::Path) -> HarnessResult<
                 .iter()
                 .map(|d| d.canonicalize().unwrap_or_else(|_| d.clone()))
                 .collect(),
-            // Children are cut from the same repository into the same base as
-            // the lead's own worktrees; the operator's depth bounds the whole
-            // tree, not one hop.
-            repo_root: Some(workdir.to_path_buf()),
-            worktree_base: Some(workdir.join(".bwoc").join("worktrees")),
+            // Bounds the whole tree, not one hop.
             max_depth: args.lead_depth,
         },
         capacity: args.concurrency,
