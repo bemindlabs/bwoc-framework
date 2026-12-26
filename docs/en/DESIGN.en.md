@@ -31,9 +31,9 @@ Each token is a `ColorToken { ansi, rgb }` — pick by **role**, never by hue.
 | `WORKING` | session actively doing work | `--run` | Green | `34D399` |
 | `IDLE` | live session, no recent output | trust shell | Yellow | `FFD48A` |
 | `RUNNING` | process up (distinct from WORKING) | model dots | Cyan | `9EADDB` |
-| `STALE` | marker present, process gone | scene muted | Gray | `7C8296` |
+| `STALE` | marker present, process gone | `--fg-faint` | Gray | `7C8296` |
 | `MUTED` | de-emphasised but readable (floors at Gray, never DarkGray) | `--fg-dim` | Gray | `A6ADC0` |
-| `SUCCESS` / `WARNING` / `DANGER` | outcomes | `--run` / trust shell / unsigned envelope | Green / Yellow / Red | `34D399` / `FFD48A` / `FF4038` |
+| `SUCCESS` / `WARNING` / `DANGER` | outcomes | `--run` / trust shell / `--danger` | Green / Yellow / Red | `34D399` / `FFD48A` / `FF4038` |
 | `SECONDARY` | submitted and waiting; a second voice that is neither pass nor fail | `--lotus` | Magenta | `E879A8` |
 | `USER` / `SYSTEM` | chat transcript roles | model dots / `--fg-dim` | Blue / Gray | `9EADDB` / `A6ADC0` |
 
