@@ -2377,7 +2377,7 @@ fn draw_panes(f: &mut ratatui::Frame, main: &App, panes: &Panes) {
             Style::default().add_modifier(Modifier::BOLD),
         ),
     ]))
-    .style(Style::default().fg(Color::DarkGray));
+    .style(Style::default().fg(tone(design::color::MUTED)));
     f.render_widget(footer, rows[1]);
 }
 
@@ -2494,7 +2494,7 @@ fn draw_pane(f: &mut ratatui::Frame, area: Rect, app: &App, focused: bool) {
     let border = if focused {
         Style::default().fg(tone(design::color::ACCENT))
     } else {
-        Style::default().fg(Color::DarkGray)
+        Style::default().fg(tone(design::color::MUTED))
     };
     let block = Block::default()
         .borders(Borders::ALL)
@@ -2547,7 +2547,7 @@ fn draw_popup(f: &mut ratatui::Frame, body: Rect, popup: &Popup, sel: usize) {
         .map(|(i, (name, desc))| {
             let style = if i == sel {
                 Style::default()
-                    .fg(Color::Black)
+                    .fg(tone(design::color::ON_ACCENT))
                     .bg(tone(design::color::ACCENT))
             } else {
                 Style::default()
@@ -2581,8 +2581,14 @@ fn draw_popup(f: &mut ratatui::Frame, body: Rect, popup: &Popup, sel: usize) {
 
 /// Map a design token's ANSI half to ratatui's *named* colour, so the user's
 /// terminal theme keeps authority over the exact shade.
+/// A token as a ratatui colour: the exact brand RGB on a 24-bit terminal, the
+/// named ANSI colour elsewhere (the user's theme then owns the shade).
 fn tone(t: design::ColorToken) -> Color {
     use design::Ansi;
+    if design::truecolor() {
+        let (r, g, b) = t.rgb;
+        return Color::Rgb(r, g, b);
+    }
     match t.ansi {
         Ansi::Black => Color::Black,
         Ansi::Red => Color::Red,
@@ -2602,7 +2608,7 @@ fn draw_status(f: &mut ratatui::Frame, area: Rect, app: &App) {
     let p = Paragraph::new(Line::from(Span::styled(
         text,
         Style::default()
-            .fg(Color::Black)
+            .fg(tone(design::color::ON_ACCENT))
             .bg(tone(design::color::ACCENT))
             .add_modifier(Modifier::BOLD),
     )));
@@ -2947,7 +2953,7 @@ fn draw_footer(f: &mut ratatui::Frame, area: Rect, completions: bool, pane: bool
             Style::default().add_modifier(Modifier::BOLD),
         ),
     ]))
-    .style(Style::default().fg(Color::DarkGray));
+    .style(Style::default().fg(tone(design::color::MUTED)));
     f.render_widget(footer, area);
 }
 
@@ -3563,9 +3569,9 @@ fn draw_palette(f: &mut ratatui::Frame, area: Rect, fleet: &Fleet) {
 
     f.render_widget(
         Paragraph::new(Line::from(vec![
-            Span::styled("› ", Style::default().fg(Color::DarkGray)),
+            Span::styled("› ", Style::default().fg(tone(design::color::MUTED))),
             Span::raw(query.to_string()),
-            Span::styled("▏", Style::default().fg(Color::Gray)),
+            Span::styled("▏", Style::default().fg(tone(design::color::ACCENT))),
         ])),
         irows[0],
     );
@@ -3575,10 +3581,10 @@ fn draw_palette(f: &mut ratatui::Frame, area: Rect, fleet: &Fleet) {
         .map(|(i, it)| {
             let style = if i == sel {
                 Style::default()
-                    .fg(Color::White)
+                    .fg(tone(design::color::TEXT))
                     .add_modifier(Modifier::BOLD)
             } else {
-                Style::default().fg(Color::Gray)
+                Style::default().fg(tone(design::color::MUTED))
             };
             let marker = if i == sel { "▶ " } else { "  " };
             ListItem::new(Line::from(Span::styled(
@@ -3601,13 +3607,13 @@ fn draw_fleet_sidebar(f: &mut ratatui::Frame, area: Rect, fleet: &Fleet) {
                 .map(|p| !p.streaming.is_empty() || p.pending.is_some())
                 .unwrap_or(false);
             let (dot, color) = if busy {
-                ("●", Color::Green)
+                ("●", tone(design::color::WORKING))
             } else if a.inbox_count > 0 {
-                ("◍", Color::Yellow)
+                ("◍", tone(design::color::IDLE))
             } else if a.running {
-                ("●", Color::DarkGray)
+                ("●", tone(design::color::RUNNING))
             } else {
-                ("○", Color::DarkGray)
+                ("○", tone(design::color::STALE))
             };
             let name = a.id.strip_prefix("agent-").unwrap_or(&a.id).to_string();
             let unread = if a.inbox_count > 0 {
@@ -3617,10 +3623,10 @@ fn draw_fleet_sidebar(f: &mut ratatui::Frame, area: Rect, fleet: &Fleet) {
             };
             let name_style = if i == fleet.selected {
                 Style::default()
-                    .fg(Color::White)
+                    .fg(tone(design::color::TEXT))
                     .add_modifier(Modifier::BOLD)
             } else {
-                Style::default().fg(Color::Gray)
+                Style::default().fg(tone(design::color::MUTED))
             };
             ListItem::new(Line::from(vec![
                 Span::styled(format!("{dot} "), Style::default().fg(color)),

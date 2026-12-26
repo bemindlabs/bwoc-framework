@@ -52,6 +52,7 @@ use std::time::{Duration, Instant};
 
 use run::{LaunchSpec, LoopRun};
 
+use bwoc_core::design;
 use bwoc_core::team::{self, Task, TaskState, Team};
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers};
 use crossterm::execute;
@@ -148,6 +149,28 @@ enum GoalStatus {
     Blocked,
 }
 
+/// A token as a ratatui colour: the exact brand RGB on a 24-bit terminal, the
+/// named ANSI colour elsewhere — the same rule the chat TUI applies.
+fn tone(t: design::ColorToken) -> Color {
+    use design::Ansi;
+    if design::truecolor() {
+        let (r, g, b) = t.rgb;
+        return Color::Rgb(r, g, b);
+    }
+    match t.ansi {
+        Ansi::Black => Color::Black,
+        Ansi::Red => Color::Red,
+        Ansi::Green => Color::Green,
+        Ansi::Yellow => Color::Yellow,
+        Ansi::Blue => Color::Blue,
+        Ansi::Magenta => Color::Magenta,
+        Ansi::Cyan => Color::Cyan,
+        Ansi::Gray => Color::Gray,
+        Ansi::DarkGray => Color::DarkGray,
+        Ansi::White => Color::White,
+    }
+}
+
 impl GoalStatus {
     fn label(self) -> &'static str {
         match self {
@@ -160,10 +183,10 @@ impl GoalStatus {
 
     fn color(self) -> Color {
         match self {
-            GoalStatus::Empty => Color::DarkGray,
-            GoalStatus::Done => Color::Green,
-            GoalStatus::InProgress => Color::Yellow,
-            GoalStatus::Blocked => Color::Red,
+            GoalStatus::Empty => tone(design::color::MUTED),
+            GoalStatus::Done => tone(design::color::SUCCESS),
+            GoalStatus::InProgress => tone(design::color::WORKING),
+            GoalStatus::Blocked => tone(design::color::DANGER),
         }
     }
 }
@@ -771,11 +794,14 @@ fn draw_header(f: &mut ratatui::Frame, app: &App, area: Rect) {
         Span::styled(
             " BWOC Loop Control ",
             Style::default()
-                .fg(Color::Black)
-                .bg(Color::Cyan)
+                .fg(tone(design::color::ON_ACCENT))
+                .bg(tone(design::color::ACCENT))
                 .add_modifier(Modifier::BOLD),
         ),
-        Span::styled(" Goal-Loop L1 ", Style::default().fg(Color::Cyan)),
+        Span::styled(
+            " Goal-Loop L1 ",
+            Style::default().fg(tone(design::color::ACCENT)),
+        ),
         Span::raw("· team "),
         Span::styled(team, Style::default().add_modifier(Modifier::BOLD)),
         Span::raw(" · "),
@@ -812,7 +838,7 @@ fn draw_loop(f: &mut ratatui::Frame, app: &App, area: Rect) {
         None => {
             lines.push(Line::from(Span::styled(
                 "idle · press s to start",
-                Style::default().fg(Color::DarkGray),
+                Style::default().fg(tone(design::color::MUTED)),
             )));
         }
         Some(r) => {
@@ -827,13 +853,13 @@ fn draw_loop(f: &mut ratatui::Frame, app: &App, area: Rect) {
             if r.log.is_empty() {
                 lines.push(Line::from(Span::styled(
                     "(waiting for output…)",
-                    Style::default().fg(Color::DarkGray),
+                    Style::default().fg(tone(design::color::MUTED)),
                 )));
             } else {
                 for l in r.log.tail(room) {
                     lines.push(Line::from(Span::styled(
                         truncate(l, width),
-                        Style::default().fg(Color::Gray),
+                        Style::default().fg(tone(design::color::IDLE)),
                     )));
                 }
             }
@@ -851,13 +877,13 @@ fn task_glyph(
     completed: &std::collections::HashSet<&str>,
 ) -> (&'static str, Color) {
     match task.state {
-        TaskState::Completed => ("✓", Color::Green),
-        TaskState::InProgress => ("⧗", Color::Yellow),
+        TaskState::Completed => ("✓", tone(design::color::SUCCESS)),
+        TaskState::InProgress => ("⧗", tone(design::color::WORKING)),
         TaskState::Pending => {
             if app.deps_satisfied(task, completed) {
-                ("○", Color::Gray)
+                ("○", tone(design::color::IDLE))
             } else {
-                ("⛔", Color::Red)
+                ("⛔", tone(design::color::DANGER))
             }
         }
     }
@@ -872,20 +898,23 @@ fn draw_tasks(f: &mut ratatui::Frame, app: &App, area: Rect) {
             let (glyph, color) = task_glyph(app, t, &completed);
             let mut spans = vec![
                 Span::styled(format!("{glyph} "), Style::default().fg(color)),
-                Span::styled(format!("{:<6}", t.id), Style::default().fg(Color::DarkGray)),
+                Span::styled(
+                    format!("{:<6}", t.id),
+                    Style::default().fg(tone(design::color::MUTED)),
+                ),
                 Span::raw(truncate(&t.title, 34)),
             ];
             if !t.deps.is_empty() {
                 spans.push(Span::styled(
                     format!("  ⟨{}⟩", t.deps.join(",")),
-                    Style::default().fg(Color::DarkGray),
+                    Style::default().fg(tone(design::color::MUTED)),
                 ));
             }
             if t.requires_plan {
                 let plan_color = match t.plan_approved {
-                    Some(true) => Color::Green,
-                    Some(false) => Color::Red,
-                    None => Color::Magenta,
+                    Some(true) => tone(design::color::SUCCESS),
+                    Some(false) => tone(design::color::DANGER),
+                    None => tone(design::color::SECONDARY),
                 };
                 spans.push(Span::styled(" 🔒", Style::default().fg(plan_color)));
             }
@@ -901,7 +930,7 @@ fn draw_tasks(f: &mut ratatui::Frame, app: &App, area: Rect) {
         )
         .highlight_style(
             Style::default()
-                .bg(Color::DarkGray)
+                .bg(tone(design::color::SELECTION_BG))
                 .add_modifier(Modifier::BOLD),
         )
         .highlight_symbol("▸ ");
@@ -917,18 +946,18 @@ fn draw_detail(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let c = app.counts();
     let mut lines = vec![
         Line::from(vec![
-            Span::styled("✓ ", Style::default().fg(Color::Green)),
+            Span::styled("✓ ", Style::default().fg(tone(design::color::SUCCESS))),
             Span::raw(format!("{}   ", c.completed)),
-            Span::styled("⧗ ", Style::default().fg(Color::Yellow)),
+            Span::styled("⧗ ", Style::default().fg(tone(design::color::WORKING))),
             Span::raw(format!("{}   ", c.in_progress)),
-            Span::styled("○ ", Style::default().fg(Color::Gray)),
+            Span::styled("○ ", Style::default().fg(tone(design::color::IDLE))),
             Span::raw(format!("{}   ", c.pending)),
-            Span::styled("⛔ ", Style::default().fg(Color::Red)),
+            Span::styled("⛔ ", Style::default().fg(tone(design::color::DANGER))),
             Span::raw(format!("{}", c.blocked)),
         ]),
         Line::from(Span::styled(
             format!("{} task(s) total", app.tasks.len()),
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(tone(design::color::MUTED)),
         )),
         Line::from(""),
     ];
@@ -938,11 +967,11 @@ fn draw_detail(f: &mut ratatui::Frame, app: &App, area: Rect) {
     // operator reading them as the active cadence.
     let next_tag = if app.loop_running() { " (next)" } else { "" };
     lines.push(Line::from(vec![
-        Span::styled("Ticker  ", Style::default().fg(Color::Cyan)),
+        Span::styled("Ticker  ", Style::default().fg(tone(design::color::ACCENT))),
         Span::raw(format!("every {}s{next_tag}", app.ticker_secs)),
     ]));
     lines.push(Line::from(vec![
-        Span::styled("Budget  ", Style::default().fg(Color::Cyan)),
+        Span::styled("Budget  ", Style::default().fg(tone(design::color::ACCENT))),
         Span::raw(if app.budget_iters == 0 {
             format!("unbounded (DoD/blocked still halt){next_tag}")
         } else {
@@ -953,7 +982,7 @@ fn draw_detail(f: &mut ratatui::Frame, app: &App, area: Rect) {
         Line::from(""),
         Line::from(Span::styled(
             "── selected ──",
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(tone(design::color::MUTED)),
         )),
     ]);
 
@@ -967,7 +996,7 @@ fn draw_detail(f: &mut ratatui::Frame, app: &App, area: Rect) {
         ]));
         lines.push(Line::from(Span::styled(
             format!("state: {}", t.state.as_str()),
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(tone(design::color::MUTED)),
         )));
         if let Some(who) = &t.claimed_by {
             lines.push(Line::from(format!("claimed by: {who}")));
@@ -993,9 +1022,9 @@ fn draw_detail(f: &mut ratatui::Frame, app: &App, area: Rect) {
                 )
             };
             let color = if unmet.is_empty() {
-                Color::Green
+                tone(design::color::SUCCESS)
             } else {
-                Color::Red
+                tone(design::color::DANGER)
             };
             lines.push(Line::from(Span::styled(
                 deps_line,
@@ -1004,17 +1033,23 @@ fn draw_detail(f: &mut ratatui::Frame, app: &App, area: Rect) {
         }
         if t.requires_plan {
             let (txt, color) = match t.plan_approved {
-                Some(true) => ("plan: approved", Color::Green),
-                Some(false) => ("plan: rejected — resubmit", Color::Red),
-                None if t.plan.is_some() => ("plan: submitted, awaiting review", Color::Yellow),
-                None => ("plan: required, not submitted", Color::Magenta),
+                Some(true) => ("plan: approved", tone(design::color::SUCCESS)),
+                Some(false) => ("plan: rejected — resubmit", tone(design::color::DANGER)),
+                None if t.plan.is_some() => (
+                    "plan: submitted, awaiting review",
+                    tone(design::color::WARNING),
+                ),
+                None => (
+                    "plan: required, not submitted",
+                    tone(design::color::SECONDARY),
+                ),
             };
             lines.push(Line::from(Span::styled(txt, Style::default().fg(color))));
         }
     } else {
         lines.push(Line::from(Span::styled(
             "no task selected",
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(tone(design::color::MUTED)),
         )));
     }
 
@@ -1028,15 +1063,17 @@ fn draw_footer(f: &mut ratatui::Frame, app: &App, area: Rect) {
         let line = Line::from(vec![
             Span::styled(
                 " new task: ",
-                Style::default().fg(Color::Black).bg(Color::Cyan),
+                Style::default()
+                    .fg(tone(design::color::ON_ACCENT))
+                    .bg(tone(design::color::ACCENT)),
             ),
             Span::raw(" "),
             Span::styled(buf.as_str(), Style::default().add_modifier(Modifier::BOLD)),
             // A block cursor.
-            Span::styled("█", Style::default().fg(Color::Cyan)),
+            Span::styled("█", Style::default().fg(tone(design::color::ACCENT))),
             Span::styled(
                 "   ↵ add · esc cancel",
-                Style::default().fg(Color::DarkGray),
+                Style::default().fg(tone(design::color::MUTED)),
             ),
         ]);
         f.render_widget(Paragraph::new(line).alignment(Alignment::Left), area);
@@ -1045,7 +1082,7 @@ fn draw_footer(f: &mut ratatui::Frame, app: &App, area: Rect) {
     let line = if let Some(err) = &app.error {
         Line::from(Span::styled(
             format!(" ⚠ {err}"),
-            Style::default().fg(Color::Red),
+            Style::default().fg(tone(design::color::DANGER)),
         ))
     } else {
         // The loop key flips between start and stop depending on run state; the
@@ -1059,12 +1096,12 @@ fn draw_footer(f: &mut ratatui::Frame, app: &App, area: Rect) {
             format!(
                 " ↑/↓ move · ⇥ team · a add · +/- tick · ]/[ budget · {loop_hint} · r · q quit"
             ),
-            Style::default().fg(Color::DarkGray),
+            Style::default().fg(tone(design::color::MUTED)),
         )];
         if app.selected_awaiting_plan() {
             spans.push(Span::styled(
                 "  · y approve · n reject",
-                Style::default().fg(Color::Magenta),
+                Style::default().fg(tone(design::color::SECONDARY)),
             ));
         }
         Line::from(spans)
