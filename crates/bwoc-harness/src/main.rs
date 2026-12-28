@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use clap::Parser;
 
+use bwoc_harness::deep_memory::{MemorySearch, PersonalMemory};
 use bwoc_harness::{
     agent_loop::{LoopConfig, VettedMode, run_loop},
     error::HarnessResult,
@@ -116,6 +117,12 @@ struct Args {
     /// each turn and this agent's replies are appended. Unset = solo session.
     #[arg(long, requires = "chat")]
     team_chat: Option<PathBuf>,
+
+    /// Name of the person at the keyboard of a `--team-chat` session. If the
+    /// team opted in, the agent may search their own `personal` memories, and
+    /// they are asked each time before it sees any.
+    #[arg(long = "as", value_name = "NAME", requires = "team_chat")]
+    person: Option<String>,
 
     /// Persist the `--chat` / `--headless` conversation to this file instead of
     /// the default `<workdir>/.bwoc/chat-session.json`. Chat connectors pass one
@@ -638,7 +645,7 @@ async fn run() -> HarnessResult<()> {
     let mut registry = default_registry();
     register_skills(&mut registry, &args.skill)?;
     if let Some(dm) = &deep_memory {
-        registry.register(bwoc_harness::deep_memory::MemorySearch::new(dm.clone()));
+        registry.register(MemorySearch::new(dm.clone()));
     }
     // ── MCP tool servers (HV2-5) ──────────────────────────────────────────
     for line in register_mcp_servers(&mut registry, &args.mcp, &args.mcp_http).await {
@@ -1235,31 +1242,23 @@ async fn score_fixture(
     Ok(result)
 }
 
-/// The `memory_search` tool of a chat session (Phase 9, 3.29). `personal`
-/// memories stay out of it whatever the session's team says: they may be served
-/// only with their owner's consent for that one call, and nothing asks for that
-/// yet. A team that opted in is told so, rather than left to think it worked.
-fn chat_memory_search(
-    dm: bwoc_harness::deep_memory::DeepMemoryCmd,
-    team_chat: Option<&Path>,
-) -> bwoc_harness::deep_memory::MemorySearch {
-    if let Some(notice) = team_chat.and_then(personal_opt_in_notice) {
-        eprintln!("[bwoc-harness] notice: {notice}");
+/// Whose `personal` memories this session may ask to use (Phase 9, 3.27/3.29):
+/// the person `--as` names, if the team opted in. A team that opted in is told
+/// why nobody is asked, rather than left to think it works.
+fn personal_memory_owner(team_chat: Option<&Path>, person: Option<&str>) -> Option<String> {
+    let team = bwoc_core::team::Team::for_chat_log(team_chat?)?;
+    if !team.visibility.allows_personal() {
+        return None;
     }
-    bwoc_harness::deep_memory::MemorySearch::new(dm).excluding_personal()
-}
-
-/// What to tell a session whose team opted in to `personal` memories; `None`
-/// for a team that did not.
-fn personal_opt_in_notice(team_chat: &Path) -> Option<String> {
-    let team = bwoc_core::team::Team::for_chat_log(team_chat)?;
-    team.visibility.allows_personal().then(|| {
-        format!(
-            "team `{}` sets personal = \"with-consent\", but there is no consent step yet: \
-             `personal` memories stay out of this session",
-            team.id
-        )
-    })
+    if person.is_none() {
+        eprintln!(
+            "[bwoc-harness] notice: team `{}` sets personal = \"with-consent\", but this session \
+             does not say who is at the keyboard: `personal` memories stay out of it. \
+             `bwoc chat --team {} --as <your name>` lets the agent ask for yours",
+            team.id, team.id
+        );
+    }
+    person.map(str::to_string)
 }
 
 /// `--skill-run DIR`: one call of a runtime skill, no model turn. This is the
@@ -1771,7 +1770,13 @@ async fn run_chat_mode(
     let mut registry = default_registry();
     register_skills(&mut registry, &args.skill)?;
     if let Some(dm) = &deep_memory {
-        registry.register(chat_memory_search(dm.clone(), args.team_chat.as_deref()));
+        // `personal` memories never come through here: they have a tool of their
+        // own, which asks their owner.
+        registry.register(MemorySearch::new(dm.clone()).excluding_personal());
+        let owner = personal_memory_owner(args.team_chat.as_deref(), args.person.as_deref());
+        if let Some(owner) = owner.filter(|_| !headless && policy.unattended.is_none()) {
+            registry.register(PersonalMemory::new(dm.clone(), owner));
+        }
     }
     // Chat-only, in-process tools (never marshalled into the turn-executor
     // child). `webfetch` is network egress: `ask` under the default policy.
@@ -2005,21 +2010,26 @@ mod tests {
     const OPTED_IN: &str = "[visibility]\npersonal = \"with-consent\"\n";
 
     #[test]
-    fn a_team_that_opted_in_is_told_personal_memories_still_stay_out() {
+    fn only_a_named_person_in_a_team_that_opted_in_can_be_asked() {
         let dir = TempDir::new().unwrap();
-        let notice = personal_opt_in_notice(&squad(dir.path(), OPTED_IN)).unwrap();
-        assert!(notice.contains("`squad`"), "{notice}");
+        let opted_in = squad(dir.path(), OPTED_IN);
+        let owner = |chat: Option<&Path>, person| personal_memory_owner(chat, person);
+        assert_eq!(owner(Some(&opted_in), Some("kla")).as_deref(), Some("kla"));
+        assert_eq!(owner(Some(&opted_in), None), None);
+        assert_eq!(owner(None, Some("kla")), None);
 
-        assert!(personal_opt_in_notice(&squad(dir.path(), "")).is_none());
         let anyone = format!("{OPTED_IN}lift = \"anyone\"\n");
-        assert!(personal_opt_in_notice(&squad(dir.path(), &anyone)).is_none());
+        for rule in ["", anyone.as_str()] {
+            let chat = squad(dir.path(), rule);
+            assert_eq!(owner(Some(&chat), Some("kla")), None, "{rule:?}");
+        }
     }
 
     /// The backend here returns `personal` memories unless told not to, so only
     /// the harness keeps them out.
     #[cfg(unix)]
     #[tokio::test]
-    async fn no_chat_session_recalls_a_personal_memory() {
+    async fn memory_search_never_recalls_a_personal_memory() {
         use bwoc_harness::tools::ToolImpl;
         let dir = TempDir::new().unwrap();
         let script = dir.path().join("mem.sh");
@@ -2029,18 +2039,16 @@ mod tests {
         )
         .unwrap();
         let cmd = format!("sh {}", script.display());
-        let opted_in = squad(dir.path(), OPTED_IN);
-        for team_chat in [None, Some(opted_in.as_path())] {
-            let dm = bwoc_harness::deep_memory::DeepMemoryCmd::from_cmd(Some(&cmd)).unwrap();
-            let out = chat_memory_search(dm, team_chat)
-                .execute(
-                    serde_json::json!({"query": "q"}),
-                    &ToolContext::new(dir.path()),
-                )
-                .await
-                .unwrap();
-            assert_eq!(out.trim(), "ours", "{team_chat:?}");
-        }
+        let dm = bwoc_harness::deep_memory::DeepMemoryCmd::from_cmd(Some(&cmd)).unwrap();
+        let out = MemorySearch::new(dm)
+            .excluding_personal()
+            .execute(
+                serde_json::json!({"query": "q", "scope": "personal"}),
+                &ToolContext::new(dir.path()),
+            )
+            .await
+            .unwrap();
+        assert_eq!(out.trim(), "ours");
     }
 
     #[test]

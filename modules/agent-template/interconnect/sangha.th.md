@@ -53,7 +53,17 @@ created_at = "2026-05-23T06:47:15Z"
 - **`deps`** คือรายการ task id ที่ต้อง `completed` ก่อนงานนี้จะ claim ได้ ละไว้เมื่อว่าง
 - **`claimed_by`** ตั้งตอน claim และคงไว้จน complete (audit trail ว่าใครทำงาน)
 
-**memory ที่เป็น `personal` ไม่เข้า turn ใดเลย** การเรียกคืน Tier 2 ตัดออกทั้งตอนเริ่ม session และใน `memory_search` ของ agent ผู้ดำเนินการอ่านได้ด้วย `bwoc memory search <query> <agent> --tier 2 --scope personal` ทีมบันทึกกฎของตัวเองได้ในตาราง `[visibility]` ในไฟล์ของทีม แต่ `personal = "with-consent"` ในนั้นยังไม่เปลี่ยนเรื่องนี้ เพราะยังไม่มี session ใดขอความยินยอมจากเจ้าของ memory ได้ และ chat session ของทีมนั้นจะแจ้งเรื่องนี้ทาง stderr
+**memory ที่เป็น `personal` เข้า turn ได้เมื่อเจ้าของอนุญาตเท่านั้น ทีละคำตอบ** การเรียกคืน Tier 2 ตัดออกทั้งตอนเริ่ม session และใน `memory_search` ของ agent ผู้ดำเนินการอ่านได้ด้วย `bwoc memory search <query> <agent> --tier 2 --scope personal` ถ้าจะให้ agent ใช้ได้:
+
+1. memory ต้องระบุเจ้าของ: `bwoc memory mine <path> <agent> --scope personal --speaker kla`
+2. ทีมต้องเปิดใช้ในไฟล์ของทีมเอง:
+   ```toml
+   [visibility]
+   personal = "with-consent"
+   ```
+3. เจ้าของอยู่หน้าเครื่องและบอกชื่อตัวเอง: `bwoc chat <agent> --team <id> --as kla`
+
+จากนั้น agent ค้น memory `personal` ของคนนั้นได้ ไม่ใช่ของคนอื่น เจ้าของเห็นข้อความจริงทั้งหมดและตอบทุกครั้ง เมื่ออนุญาตแล้ว agent ทำได้แค่ตอบ: ไม่มี tool อื่นรันใน turn นั้น แล้ว memory กับคำตอบจะถูกลืม จึงไม่ไปถึง session ที่บันทึกไว้ team chat หรือ Tier 2 ส่วน session ที่ไม่มีใครให้ถาม (`--headless`, connector, directory แบบ unattended) จะไม่ค้นเลย `--as` เชื่อตามที่พิมพ์ เหมือน `bwoc team say --as`
 
 ### State machine ของงาน
 

@@ -196,6 +196,13 @@ impl DeepMemoryCmd {
         }
     }
 
+    /// `owner`'s own `personal` memories. Never asked again without the flags:
+    /// the answer would not be theirs.
+    async fn search_personal(&self, query: &str, owner: &str) -> Result<String, String> {
+        let args = ["search", query, "--by", owner, "--scope", "personal"];
+        self.invoke(&args, SEARCH_TIMEOUT).await
+    }
+
     /// [`Self::mine`] with attribution (Phase 9, 3.27): the agent that ran the
     /// session is the speaker, with `team` scope. A backend that rejects the
     /// flags is asked again without them, so its memories are still saved.
@@ -330,6 +337,71 @@ impl ToolImpl for MemorySearch {
                 reason: e,
             }),
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// memory_personal — one person's `personal` memories, with their consent
+// ---------------------------------------------------------------------------
+
+/// Tool name of [`PersonalMemory`]. The chat session gives it a path of its own:
+/// see [`crate::chat_session`].
+pub const PERSONAL_MEMORY_TOOL: &str = "memory_personal";
+
+/// Search the `personal` memories of the person at the keyboard (Phase 9, 3.27).
+///
+/// The output of this tool is **not** cleared for the model. The chat session
+/// shows it to its owner and passes it on only if they allow it, so only a chat
+/// session may register the tool.
+pub struct PersonalMemory {
+    dm: DeepMemoryCmd,
+    owner: String,
+}
+
+impl PersonalMemory {
+    pub fn new(dm: DeepMemoryCmd, owner: String) -> Self {
+        Self { dm, owner }
+    }
+}
+
+#[async_trait]
+impl ToolImpl for PersonalMemory {
+    fn name(&self) -> &'static str {
+        PERSONAL_MEMORY_TOOL
+    }
+
+    fn description(&self) -> &'static str {
+        "Search the personal memories of the person you are talking to. They see \
+         what was found and decide, each time, whether you may use it. Use only \
+         when the answer needs something personal to them. What you get is for \
+         this one answer: after it, no other tool runs until their next message, \
+         and it is then forgotten."
+    }
+
+    fn parameters_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "What to recall about this person."
+                }
+            },
+            "required": ["query"]
+        })
+    }
+
+    async fn execute(&self, args: Value, _ctx: &ToolContext) -> Result<String, HarnessError> {
+        let query = args["query"].as_str().unwrap_or_default().trim();
+        let found = if query.is_empty() {
+            Err("`query` is required".to_string())
+        } else {
+            self.dm.search_personal(query, &self.owner).await
+        };
+        found.map_err(|reason| HarnessError::ToolExecution {
+            tool: self.name().to_string(),
+            reason,
+        })
     }
 }
 

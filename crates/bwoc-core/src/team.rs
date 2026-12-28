@@ -97,7 +97,7 @@ impl Visibility {
     /// operator's? A rule that lets anyone lift it is not a rule.
     ///
     /// This is the team's half only: a `personal` memory also needs its owner's
-    /// consent for the one call, and no session can ask for that yet.
+    /// consent for the one call, which a chat session asks for.
     pub fn allows_personal(&self) -> bool {
         self.personal == "with-consent" && self.lift == "operator"
     }
@@ -585,11 +585,7 @@ impl TeamChatMessage {
     /// so it must be one line and not empty.
     pub fn from_human(name: impl Into<String>, text: impl Into<String>) -> Result<Self, TeamError> {
         let name = name.into();
-        if name.trim().is_empty() || name.len() > 64 || name.chars().any(char::is_control) {
-            return Err(TeamError::Serialize(
-                "a human participant's name must be 1..=64 characters on one line".to_string(),
-            ));
-        }
+        check_human_name(&name)?;
         Ok(Self {
             from: name,
             text: text.into(),
@@ -604,6 +600,16 @@ impl TeamChatMessage {
     pub fn to_line(&self) -> Result<String, TeamError> {
         serde_json::to_string(self).map_err(|e| TeamError::Serialize(e.to_string()))
     }
+}
+
+/// A person's name in a team, as `bwoc team say --as` and `bwoc chat --as` take it.
+pub fn check_human_name(name: &str) -> Result<(), TeamError> {
+    if name.trim().is_empty() || name.len() > 64 || name.chars().any(char::is_control) {
+        return Err(TeamError::Serialize(
+            "a human participant's name must be 1..=64 characters on one line".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 /// Parse a `chat.jsonl` body into a message vector. Blank lines are skipped;

@@ -8,7 +8,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
-- **A team can state its visibility rule** (Phase 9, 3.29). A team's file, `.bwoc/teams/<id>.toml`, may carry a `[visibility]` table: `see`, `personal` and `lift`. Without it the defaults are own + shared, and `personal` never. `personal = "with-consent"` does not let a `personal` memory into a turn yet, because nothing asks its owner for consent: a chat session in such a team says so on stderr and keeps those memories out. `see` is recorded and not read yet.
+- **A team can state its visibility rule** (Phase 9, 3.29). A team's file, `.bwoc/teams/<id>.toml`, may carry a `[visibility]` table: `see`, `personal` and `lift`. Without it the defaults are own + shared, and `personal` never. `see` is recorded and not read yet.
+- **An agent can ask to use your `personal` memories** (Phase 9, 3.27). In a team that sets `personal = "with-consent"`, `bwoc chat <agent> --team <id> --as <your name>` gives the agent a `memory_personal` tool that searches your own `personal` memories. You see what it found and answer each time; no permission mode or policy answers for you. A yes covers one answer. No other tool runs in that turn, and the memory and the answer are then forgotten: not saved with the session, not posted to the team chat, not mined. Without `--as`, or with nobody at the keyboard, they stay out as before.
 - `bwoc-deep-memory search --exclude-scope <scope>` drops one scope from the answer. A chat session's `memory_search` always passes `--exclude-scope personal`, and asks a backend that rejects the flag again without it.
 
 ## [v2026.12.26-4] — 2026-12-26 — 4.3.2

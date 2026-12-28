@@ -83,6 +83,9 @@ pub struct TuiArgs {
     /// <path>` to the harness so this session joins a team's shared channel;
     /// `None` keeps it solo. The caller (`bwoc chat --team`) resolves the path.
     pub team_chat: Option<PathBuf>,
+    /// Forwarded as `--as=<name>` with `team_chat`: the person at the keyboard,
+    /// who can be asked to share their `personal` memories.
+    pub person: Option<String>,
     /// Project mode (bare `bwoc`): `Some` when `agent_path` is a plain working
     /// directory, not an incarnated agent. The runtime comes from here instead
     /// of a manifest, and `agent_id` is only a display name.
@@ -273,6 +276,7 @@ pub fn run(args: TuiArgs) -> i32 {
             &endpoint,
             &backend_name,
             args.team_chat.as_deref(),
+            args.person.as_deref(),
         );
         if let Some(p) = &project_argv_base {
             argv.extend(project_argv(&args.agent_id, p, session_file.as_deref()));
@@ -403,6 +407,7 @@ fn harness_argv(
     endpoint: &str,
     backend: &str,
     team_chat: Option<&std::path::Path>,
+    person: Option<&str>,
 ) -> Vec<String> {
     let mut argv = vec![
         "--chat".to_string(),
@@ -420,6 +425,9 @@ fn harness_argv(
     if let Some(log) = team_chat {
         argv.push("--team-chat".to_string());
         argv.push(log.to_string_lossy().into_owned());
+        if let Some(name) = person {
+            argv.push(format!("--as={name}"));
+        }
     }
     argv
 }
@@ -2892,17 +2900,25 @@ fn transcript_style(line: &str) -> Style {
     }
 }
 
+/// The input border while a permission request is pending: one line, so only the
+/// first line of the detail. All of it is in the transcript.
+fn permission_title(p: &Pending, input_empty: bool) -> String {
+    let detail = p.detail.lines().next().unwrap_or_default();
+    let first = if input_empty {
+        ""
+    } else {
+        "clear the input, then "
+    };
+    format!(
+        " permission: {} ({detail}) — {first}[a]llow / [d]eny ",
+        p.tool
+    )
+}
+
 fn draw_input(f: &mut ratatui::Frame, area: Rect, app: &App, cursor_visible: bool) {
     let (title, border) = match &app.pending {
         Some(p) => (
-            if app.input.is_empty() {
-                format!(" permission: {} ({}) — [a]llow / [d]eny ", p.tool, p.detail)
-            } else {
-                format!(
-                    " permission: {} ({}) — clear the input, then [a]llow / [d]eny ",
-                    p.tool, p.detail
-                )
-            },
+            permission_title(p, app.input.is_empty()),
             Style::default()
                 .fg(tone(design::color::WARNING))
                 .add_modifier(Modifier::BOLD),
@@ -3765,6 +3781,7 @@ mod tests {
             "https://api.openai.com/v1",
             "openai-compatible",
             None,
+            None,
         );
         assert_eq!(
             argv,
@@ -3789,6 +3806,7 @@ mod tests {
             None,
             DEFAULT_ENDPOINT,
             "ollama",
+            None,
             None,
         );
         assert_eq!(
@@ -3816,6 +3834,7 @@ mod tests {
             DEFAULT_ENDPOINT,
             "openrouter",
             None,
+            None,
         );
         let i = argv
             .iter()
@@ -3832,6 +3851,7 @@ mod tests {
             DEFAULT_ENDPOINT,
             "ollama",
             Some(std::path::Path::new("/ws/.bwoc/teams/squad/chat.jsonl")),
+            None,
         );
         // `--team-chat <path>` is appended as a trailing pair.
         let i = argv
@@ -3847,6 +3867,30 @@ mod tests {
             argv.get(i + 1).map(String::as_str),
             Some("/ws/.bwoc/teams/squad/chat.jsonl")
         );
+    }
+
+    #[test]
+    fn harness_argv_names_the_person_only_in_a_team() {
+        let argv = |team: Option<&Path>| {
+            harness_argv(Path::new("/ws/a"), None, "e", "ollama", team, Some("kla"))
+        };
+        let team = argv(Some(Path::new("/ws/.bwoc/teams/squad/chat.jsonl")));
+        assert_eq!(team.last().map(String::as_str), Some("--as=kla"));
+        assert!(!argv(None).iter().any(|a| a.starts_with("--as")));
+    }
+
+    #[test]
+    fn a_long_permission_detail_does_not_push_the_keys_off_the_title() {
+        let p = Pending {
+            id: "p1".into(),
+            tool: "memory_personal".into(),
+            detail: "use these memories?\nline two".into(),
+            shown_at: std::time::Instant::now(),
+        };
+        let title = permission_title(&p, true);
+        assert!(title.contains("use these memories?"), "{title}");
+        assert!(!title.contains("line two"), "{title}");
+        assert!(title.contains("[a]llow / [d]eny"), "{title}");
     }
 
     #[test]

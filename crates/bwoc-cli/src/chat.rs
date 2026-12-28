@@ -43,6 +43,9 @@ pub struct ChatArgs {
     /// Only harness backends can broadcast; any other backend warns and runs
     /// the session solo.
     pub team: Option<String>,
+    /// Who is at the keyboard: in a team that opted in, the agent may ask this
+    /// person to share their own `personal` memories for one answer.
+    pub person: Option<String>,
     /// Open the multi-agent **fleet** TUI (left sidebar of every agent, `Tab`
     /// to switch, one live session per agent) instead of a single-agent chat.
     /// Requires `--tui` with a harness backend; the named agent's backend/model
@@ -116,6 +119,12 @@ pub fn run(args: ChatArgs) -> i32 {
                     );
                     return 1;
                 }
+                if let Some(person) = &args.person
+                    && let Err(e) = check_person(&team, person)
+                {
+                    eprintln!("bwoc chat: --as: {e}");
+                    return crate::exit::USAGE;
+                }
                 Some(crate::sangha::team_chat_jsonl_path(&workspace, team_id))
             }
             Err(e) => {
@@ -188,6 +197,7 @@ pub fn run(args: ChatArgs) -> i32 {
                 agent_path,
                 backend_name: backend.display_name().to_string(),
                 team_chat,
+                person: args.person,
                 project: None,
             });
         }
@@ -212,6 +222,7 @@ pub fn run(args: ChatArgs) -> i32 {
             lang: &args.lang,
             tui: args.tui,
             team: args.team.as_deref(),
+            person: args.person.as_deref(),
         });
         return if args.tmux {
             open_in_tmux(&entry.id, backend, &cmd)
@@ -238,11 +249,16 @@ pub fn run(args: ChatArgs) -> i32 {
                     agent_path,
                     backend_name: backend.display_name().to_string(),
                     team_chat,
+                    person: args.person,
                     project: None,
                 });
             }
             HarnessChatRoute::Protocol => {
-                extra = harness_protocol_extra(&agent_path, team_chat.as_deref());
+                extra = harness_protocol_extra(
+                    &agent_path,
+                    team_chat.as_deref(),
+                    args.person.as_deref(),
+                );
             }
         }
     }
@@ -256,6 +272,23 @@ pub fn run(args: ChatArgs) -> i32 {
         extra,
         lang: args.lang,
     })
+}
+
+/// `--as` has one use, so a team where it would do nothing is an error. An
+/// agent's id is refused: a member agent cannot give a person's consent.
+fn check_person(team: &bwoc_core::team::Team, person: &str) -> Result<(), String> {
+    bwoc_core::team::check_human_name(person).map_err(|e| e.to_string())?;
+    if team.has_member(person) {
+        return Err(format!("'{person}' is an agent of team '{}'", team.id));
+    }
+    if !team.visibility.allows_personal() {
+        return Err(format!(
+            "team '{id}' has not opted in to personal memories; \
+             its file .bwoc/teams/{id}.toml needs [visibility] personal = \"with-consent\"",
+            id = team.id
+        ));
+    }
+    Ok(())
 }
 
 /// How non-TUI `bwoc chat` drives a harness backend.
@@ -279,7 +312,11 @@ fn harness_chat_route(stdin_tty: bool, stdout_tty: bool) -> HarnessChatRoute {
 
 /// Extra harness args for the protocol route. `spawn` adds `--backend`,
 /// `--endpoint` and `--model` from the manifest.
-fn harness_protocol_extra(agent_path: &Path, team_chat: Option<&Path>) -> Vec<OsString> {
+fn harness_protocol_extra(
+    agent_path: &Path,
+    team_chat: Option<&Path>,
+    person: Option<&str>,
+) -> Vec<OsString> {
     let mut extra: Vec<OsString> = vec![
         "--chat".into(),
         "--workdir".into(),
@@ -288,6 +325,10 @@ fn harness_protocol_extra(agent_path: &Path, team_chat: Option<&Path>) -> Vec<Os
     if let Some(log) = team_chat {
         extra.push("--team-chat".into());
         extra.push(log.as_os_str().to_owned());
+        // One argument, so a name that starts with a dash is not read as a flag.
+        if let Some(name) = person {
+            extra.push(format!("--as={name}").into());
+        }
     }
     extra
 }
@@ -302,6 +343,7 @@ struct PaneLaunch<'a> {
     lang: &'a str,
     tui: bool,
     team: Option<&'a str>,
+    person: Option<&'a str>,
 }
 
 /// The command a `--tmux` / `--ghostty` pane runs.
@@ -326,6 +368,9 @@ fn pane_command(p: &PaneLaunch) -> Vec<String> {
         }
         if let Some(team) = p.team {
             cmd.extend(["--team".into(), team.into()]);
+            if let Some(person) = p.person {
+                cmd.push(format!("--as={person}"));
+            }
         }
     } else {
         cmd.extend([
@@ -538,7 +583,7 @@ mod tests {
 
     #[test]
     fn protocol_extra_puts_harness_in_chat_mode() {
-        let extra = harness_protocol_extra(Path::new("/ws/agents/agent-pi"), None);
+        let extra = harness_protocol_extra(Path::new("/ws/agents/agent-pi"), None, Some("kla"));
         assert_eq!(extra, ["--chat", "--workdir", "/ws/agents/agent-pi"]);
         // Never the batch path that demands `--task`.
         assert!(!extra.iter().any(|a| a == "--task"));
@@ -546,8 +591,12 @@ mod tests {
         let team = harness_protocol_extra(
             Path::new("/ws/agents/agent-pi"),
             Some(Path::new("/ws/.bwoc/teams/t/chat.jsonl")),
+            Some("kla"),
         );
-        assert_eq!(&team[3..], ["--team-chat", "/ws/.bwoc/teams/t/chat.jsonl"]);
+        assert_eq!(
+            &team[3..],
+            ["--team-chat", "/ws/.bwoc/teams/t/chat.jsonl", "--as=kla"]
+        );
     }
 
     #[test]
@@ -578,6 +627,16 @@ mod tests {
         }
     }
 
+    #[test]
+    fn as_takes_a_person_in_a_team_that_opted_in() {
+        let mut team = bwoc_core::team::Team::new("squad", vec!["agent-a".into()]);
+        assert!(check_person(&team, "kla").unwrap_err().contains("opted in"));
+        team.visibility.personal = "with-consent".into();
+        assert!(check_person(&team, "kla").is_ok());
+        assert!(check_person(&team, "agent-a").is_err(), "not a person");
+        assert!(check_person(&team, " ").is_err());
+    }
+
     fn launch<'a>(backend: Backend, tui: bool, team: Option<&'a str>) -> PaneLaunch<'a> {
         PaneLaunch {
             bwoc_exe: "/opt/bin/bwoc",
@@ -588,6 +647,7 @@ mod tests {
             lang: "th",
             tui,
             team,
+            person: team.map(|_| "kla"),
         }
     }
 
@@ -617,7 +677,8 @@ mod tests {
                 "th",
                 "--tui",
                 "--team",
-                "squad"
+                "squad",
+                "--as=kla"
             ]
         );
     }

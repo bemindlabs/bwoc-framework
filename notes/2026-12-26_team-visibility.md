@@ -23,7 +23,7 @@ Phase 9 item 3.29, to the proposal in `notes/2026-12-25_phase-9-proposal.md` (#6
 
 ## Status / deferred
 
-- The consent step itself. It has to settle who answers (the memory's owner, or the operator for them) and what happens afterwards: a session's transcript, tool results included, is mined with `team` scope, and its reply goes to the team's `chat.jsonl`, so a memory served once would otherwise become the team's.
+- The consent step itself (built in `2026-12-28_personal-memory-consent.md`). It has to settle who answers (the memory's owner, or the operator for them) and what happens afterwards: a session's transcript, tool results included, is mined with `team` scope, and its reply goes to the team's `chat.jsonl`, so a memory served once would otherwise become the team's.
 - `see` is recorded and nothing reads it: the team-chat block has no scoped messages, so there is nothing to filter there.
 
 ## Related
