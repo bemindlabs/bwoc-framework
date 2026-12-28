@@ -23,6 +23,7 @@
 //! ```text
 //! <cmd> mine <path> --mode <m> --speaker <id> --scope team|participant|personal
 //! <cmd> search "<query>" --by <id> --scope <scope>
+//! <cmd> search "<query>" --exclude-scope <scope>
 //! ```
 //!
 //! A backend that stores scopes must leave `personal` out of `wake-up`, and out

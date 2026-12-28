@@ -169,9 +169,10 @@ impl DeepMemoryCmd {
         self.search_filtered(query, None).await
     }
 
-    /// [`Self::search`] that drops one scope (Phase 9, 3.29): a team whose rule
-    /// keeps `personal` out of a turn passes `Some("personal")` here, and a
-    /// backend that does not know `--exclude-scope` ignores the flag.
+    /// [`Self::search`] that drops one scope (Phase 9, 3.29). A backend that
+    /// rejects `--exclude-scope` is asked again without it: the contract in
+    /// `bwoc-core::deep_memory` already has it leave `personal` out of a plain
+    /// search, so memory recall keeps working and the rule still holds.
     pub async fn search_filtered(
         &self,
         query: &str,
@@ -179,8 +180,17 @@ impl DeepMemoryCmd {
     ) -> Result<String, String> {
         match exclude_scope {
             Some(scope) => {
-                self.invoke(&["search", query, "--exclude-scope", scope], SEARCH_TIMEOUT)
-                    .await
+                let args = ["search", query, "--exclude-scope", scope];
+                match self.invoke(&args, SEARCH_TIMEOUT).await {
+                    Ok(out) => Ok(out),
+                    Err(e) => {
+                        eprintln!(
+                            "[bwoc-harness] warning: deep-memory search: {e}; \
+                             trying again without --exclude-scope"
+                        );
+                        self.invoke(&["search", query], SEARCH_TIMEOUT).await
+                    }
+                }
             }
             None => self.invoke(&["search", query], SEARCH_TIMEOUT).await,
         }
@@ -260,8 +270,7 @@ pub fn wake_up_block(text: &str) -> String {
 /// verb), so chat's default policy allows it alongside `memory_read`.
 pub struct MemorySearch {
     dm: DeepMemoryCmd,
-    /// Scope to keep out of recall (Phase 9, 3.29). A team whose visibility
-    /// rule says `personal` never reaches a turn sets this to `"personal"`.
+    /// Scope to keep out of recall (Phase 9, 3.29).
     exclude_scope: Option<&'static str>,
 }
 
@@ -443,6 +452,22 @@ mod tests {
         let dm = DeepMemoryCmd::from_cmd(Some("false")).unwrap();
         assert!(dm.wake_up().await.is_none());
         assert!(dm.search("anything").await.is_err());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_backend_that_rejects_exclude_scope_is_still_searched() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("mem.sh");
+        std::fs::write(
+            &script,
+            "case \"$*\" in *--exclude-scope*) exit 2;; esac\necho \"$*\"\n",
+        )
+        .unwrap();
+        let cmd = format!("sh {}", script.display());
+        let dm = DeepMemoryCmd::from_cmd(Some(&cmd)).unwrap();
+        let out = dm.search_filtered("tls", Some("personal")).await.unwrap();
+        assert_eq!(out.trim(), "search tls");
     }
 
     #[cfg(unix)]

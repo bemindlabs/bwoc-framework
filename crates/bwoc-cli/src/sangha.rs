@@ -1075,6 +1075,35 @@ mod tests {
     }
 
     #[test]
+    fn a_chat_log_leads_to_the_rule_of_the_team_that_team_create_made() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path().to_path_buf();
+        // `core.v2`: the id is a whole file name, not a stem and an extension.
+        for id in ["squad", "core.v2"] {
+            let log = team_chat_jsonl_path(&ws, id);
+            assert!(Team::for_chat_log(&log).is_none(), "no such team yet");
+            let members = vec!["agent-a".into()];
+            assert_eq!(
+                run_team_create(Some(ws.clone()), id.into(), members, false),
+                0
+            );
+            let team = Team::for_chat_log(&log).unwrap();
+            assert_eq!(team.id, id);
+            assert!(!team.visibility.allows_personal(), "never, by default");
+
+            let path = team_toml_path(&ws, id);
+            let opted_in = fs::read_to_string(&path).unwrap()
+                + "\n[visibility]\npersonal = \"with-consent\"\n";
+            fs::write(&path, opted_in).unwrap();
+            let team = Team::for_chat_log(&log).unwrap();
+            assert!(team.visibility.allows_personal());
+
+            fs::write(&path, "not toml").unwrap();
+            assert!(Team::for_chat_log(&log).is_none());
+        }
+    }
+
+    #[test]
     fn load_tasks_rejects_ids_that_escape_the_teams_dir() {
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir(dir.path().join("outside")).unwrap();

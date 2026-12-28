@@ -53,7 +53,7 @@ created_at = "2026-05-23T06:47:15Z"
 - **`deps`** คือรายการ task id ที่ต้อง `completed` ก่อนงานนี้จะ claim ได้ ละไว้เมื่อว่าง
 - **`claimed_by`** ตั้งตอน claim และคงไว้จน complete (audit trail ว่าใครทำงาน)
 
-**memory ที่เป็น `personal` ไม่เข้า turn ใดเลย** การเรียกคืน Tier 2 ตัดออกทั้งตอนเริ่ม session และใน `memory_search` ของ agent ผู้ดำเนินการอ่านได้ด้วย `bwoc memory search <query> <agent> --tier 2 --scope personal` ไม่มีการตั้งค่ารายทีมสำหรับเรื่องนี้
+**memory ที่เป็น `personal` ไม่เข้า turn ใดเลย** การเรียกคืน Tier 2 ตัดออกทั้งตอนเริ่ม session และใน `memory_search` ของ agent ผู้ดำเนินการอ่านได้ด้วย `bwoc memory search <query> <agent> --tier 2 --scope personal` ทีมบันทึกกฎของตัวเองได้ในตาราง `[visibility]` ในไฟล์ของทีม แต่ `personal = "with-consent"` ในนั้นยังไม่เปลี่ยนเรื่องนี้ เพราะยังไม่มี session ใดขอความยินยอมจากเจ้าของ memory ได้ และ chat session ของทีมนั้นจะแจ้งเรื่องนี้ทาง stderr
 
 ### State machine ของงาน
 

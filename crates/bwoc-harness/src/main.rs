@@ -1235,20 +1235,31 @@ async fn score_fixture(
     Ok(result)
 }
 
-/// Does the team whose chat this session joined allow a `personal` memory into
-/// a turn? Phase 9, 3.29: the rule lives in the team's own `team.toml`, beside
-/// `chat.jsonl`, and the default — no file, no opt-in — is "never".
-fn team_allows_personal(team_chat: Option<&std::path::Path>) -> bool {
-    let Some(chat) = team_chat else {
-        // A solo session has no team roster to consult; a `personal` memory is
-        // its owner's, so it is not injected by default.
-        return false;
-    };
-    let team_toml = chat.with_file_name("team.toml");
-    std::fs::read_to_string(&team_toml)
-        .ok()
-        .and_then(|body| bwoc_core::team::Team::from_toml(&body).ok())
-        .is_some_and(|team| team.visibility.allows_personal())
+/// The `memory_search` tool of a chat session (Phase 9, 3.29). `personal`
+/// memories stay out of it whatever the session's team says: they may be served
+/// only with their owner's consent for that one call, and nothing asks for that
+/// yet. A team that opted in is told so, rather than left to think it worked.
+fn chat_memory_search(
+    dm: bwoc_harness::deep_memory::DeepMemoryCmd,
+    team_chat: Option<&Path>,
+) -> bwoc_harness::deep_memory::MemorySearch {
+    if let Some(notice) = team_chat.and_then(personal_opt_in_notice) {
+        eprintln!("[bwoc-harness] notice: {notice}");
+    }
+    bwoc_harness::deep_memory::MemorySearch::new(dm).excluding_personal()
+}
+
+/// What to tell a session whose team opted in to `personal` memories; `None`
+/// for a team that did not.
+fn personal_opt_in_notice(team_chat: &Path) -> Option<String> {
+    let team = bwoc_core::team::Team::for_chat_log(team_chat)?;
+    team.visibility.allows_personal().then(|| {
+        format!(
+            "team `{}` sets personal = \"with-consent\", but there is no consent step yet: \
+             `personal` memories stay out of this session",
+            team.id
+        )
+    })
 }
 
 /// `--skill-run DIR`: one call of a runtime skill, no model turn. This is the
@@ -1760,13 +1771,7 @@ async fn run_chat_mode(
     let mut registry = default_registry();
     register_skills(&mut registry, &args.skill)?;
     if let Some(dm) = &deep_memory {
-        // Phase 9, 3.29: a session in a team's chat obeys that team's rule —
-        // by default `personal` memories never reach the turn.
-        let mut tool = bwoc_harness::deep_memory::MemorySearch::new(dm.clone());
-        if !team_allows_personal(args.team_chat.as_deref()) {
-            tool = tool.excluding_personal();
-        }
-        registry.register(tool);
+        registry.register(chat_memory_search(dm.clone(), args.team_chat.as_deref()));
     }
     // Chat-only, in-process tools (never marshalled into the turn-executor
     // child). `webfetch` is network egress: `ask` under the default policy.
@@ -1983,6 +1988,58 @@ mod tests {
         // test rather than a race-prone unit test that mutates process env.)
         for backend in ["ollama", "openai-compatible", "claude", "anthropic"] {
             assert!(ensure_backend_credentials(backend).is_ok());
+        }
+    }
+
+    /// `.bwoc/teams/squad.toml` as `bwoc team create` lays it out, with
+    /// `visibility` added by the operator. Returns the team's chat log.
+    fn squad(root: &Path, visibility: &str) -> PathBuf {
+        let teams = root.join(".bwoc/teams");
+        std::fs::create_dir_all(teams.join("squad")).unwrap();
+        let team = bwoc_core::team::Team::new("squad", vec!["agent-a".into()]);
+        let toml = format!("{}\n{visibility}", team.to_toml().unwrap());
+        std::fs::write(teams.join("squad.toml"), toml).unwrap();
+        teams.join("squad/chat.jsonl")
+    }
+
+    const OPTED_IN: &str = "[visibility]\npersonal = \"with-consent\"\n";
+
+    #[test]
+    fn a_team_that_opted_in_is_told_personal_memories_still_stay_out() {
+        let dir = TempDir::new().unwrap();
+        let notice = personal_opt_in_notice(&squad(dir.path(), OPTED_IN)).unwrap();
+        assert!(notice.contains("`squad`"), "{notice}");
+
+        assert!(personal_opt_in_notice(&squad(dir.path(), "")).is_none());
+        let anyone = format!("{OPTED_IN}lift = \"anyone\"\n");
+        assert!(personal_opt_in_notice(&squad(dir.path(), &anyone)).is_none());
+    }
+
+    /// The backend here returns `personal` memories unless told not to, so only
+    /// the harness keeps them out.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn no_chat_session_recalls_a_personal_memory() {
+        use bwoc_harness::tools::ToolImpl;
+        let dir = TempDir::new().unwrap();
+        let script = dir.path().join("mem.sh");
+        std::fs::write(
+            &script,
+            "case \"$*\" in *'--exclude-scope personal'*) echo ours;; *) echo mine;; esac\n",
+        )
+        .unwrap();
+        let cmd = format!("sh {}", script.display());
+        let opted_in = squad(dir.path(), OPTED_IN);
+        for team_chat in [None, Some(opted_in.as_path())] {
+            let dm = bwoc_harness::deep_memory::DeepMemoryCmd::from_cmd(Some(&cmd)).unwrap();
+            let out = chat_memory_search(dm, team_chat)
+                .execute(
+                    serde_json::json!({"query": "q"}),
+                    &ToolContext::new(dir.path()),
+                )
+                .await
+                .unwrap();
+            assert_eq!(out.trim(), "ours", "{team_chat:?}");
         }
     }
 

@@ -21,6 +21,8 @@
 //! claim the same item). Task dependencies encode the order in which
 //! communal work must settle.
 
+use std::path::Path;
+
 use serde::{Deserialize, Serialize};
 
 use crate::time::utc_now_iso8601;
@@ -51,7 +53,8 @@ pub struct Team {
 ///
 /// The default is the safe reading and needs no file: a participant sees what
 /// is theirs and what the team shares, and a `personal` memory never enters a
-/// turn. A team that wants something else says so, in its own `team.toml`.
+/// turn. A team that wants something else says so in its own file,
+/// `.bwoc/teams/<id>.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Visibility {
     /// What a participant sees: any of `own`, `shared`.
@@ -90,10 +93,11 @@ impl Visibility {
         *self == Visibility::default()
     }
 
-    /// May a `personal` memory enter a turn under this rule?
+    /// Did this team opt in to `personal` memories, with the lift kept the
+    /// operator's? A rule that lets anyone lift it is not a rule.
     ///
-    /// Only when the team opted in **and** the lift is the operator's: a rule
-    /// that lets anyone lift it is not a rule.
+    /// This is the team's half only: a `personal` memory also needs its owner's
+    /// consent for the one call, and no session can ask for that yet.
     pub fn allows_personal(&self) -> bool {
         self.personal == "with-consent" && self.lift == "operator"
     }
@@ -121,6 +125,16 @@ impl Team {
             created_at: utc_now_iso8601(),
             visibility: Visibility::default(),
         }
+    }
+
+    /// The team a chat log belongs to. The log is `.bwoc/teams/<id>/chat.jsonl`
+    /// and the team is defined beside that directory, in `.bwoc/teams/<id>.toml`.
+    /// `None` when there is no such team or its file does not parse.
+    pub fn for_chat_log(chat_log: &Path) -> Option<Team> {
+        let team_dir = chat_log.parent()?;
+        let id = team_dir.file_name()?.to_str()?;
+        let body = std::fs::read_to_string(team_dir.with_file_name(format!("{id}.toml"))).ok()?;
+        Team::from_toml(&body).ok()
     }
 
     /// Parse a `<team-id>.toml` document. Callers join `id` into a path, so an
