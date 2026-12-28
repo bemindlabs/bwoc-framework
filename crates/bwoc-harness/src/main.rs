@@ -1770,9 +1770,7 @@ async fn run_chat_mode(
     let mut registry = default_registry();
     register_skills(&mut registry, &args.skill)?;
     if let Some(dm) = &deep_memory {
-        // `personal` memories never come through here: they have a tool of their
-        // own, which asks their owner.
-        registry.register(MemorySearch::new(dm.clone()).excluding_personal());
+        registry.register(MemorySearch::new(dm.clone()));
         let owner = personal_memory_owner(args.team_chat.as_deref(), args.person.as_deref());
         if let Some(owner) = owner.filter(|_| !headless && policy.unattended.is_none()) {
             registry.register(PersonalMemory::new(dm.clone(), owner));
@@ -2041,7 +2039,6 @@ mod tests {
         let cmd = format!("sh {}", script.display());
         let dm = bwoc_harness::deep_memory::DeepMemoryCmd::from_cmd(Some(&cmd)).unwrap();
         let out = MemorySearch::new(dm)
-            .excluding_personal()
             .execute(
                 serde_json::json!({"query": "q", "scope": "personal"}),
                 &ToolContext::new(dir.path()),
