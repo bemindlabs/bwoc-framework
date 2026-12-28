@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Fixed
 
 - **`memory_search` works on Linux and macOS.** The isolated turn executor refused the tool, in chat and in `bwoc run`, so an agent could not search its past memories during a session. The harness now runs the agent's `deepMemoryCmd` for it outside the executor, as it already does at session start and end. Approval works as before.
+- **A session's memories carry the agent's own name.** Since 4.1.0, chats and `bwoc run` were saved to deep memory as `agent-lead`, and what compaction saves had no name, so a `bwoc memory search … --tier 2 --by <agent>` missed them. The speaker is now the `agentId` in the manifest. Memories already saved keep the old name: a store can hold several agents' memories, and nothing in a row says whose it was. A search without `--by` still finds them.
 
 ### Security
 

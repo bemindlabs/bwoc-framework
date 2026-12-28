@@ -61,6 +61,8 @@ pub struct DeepMemoryCmd {
     cmd: String,
     /// The directory whose manifest named the command.
     dir: Option<PathBuf>,
+    /// That manifest's `agentId`: whose memories this session makes.
+    agent: String,
 }
 
 /// May the command that `workdir`'s manifest names run? `Err` says why not.
@@ -97,6 +99,7 @@ impl DeepMemoryCmd {
             return None;
         }
         dm.dir = Some(workdir.to_path_buf());
+        dm.agent = m.agent_id;
         Some(dm)
     }
 
@@ -114,6 +117,7 @@ impl DeepMemoryCmd {
             Some(s) => Some(Self {
                 cmd: s.to_string(),
                 dir: None,
+                agent: String::new(),
             }),
         }
     }
@@ -204,10 +208,12 @@ impl DeepMemoryCmd {
         self.invoke(&args, SEARCH_TIMEOUT).await
     }
 
-    /// [`Self::mine`] with attribution (Phase 9, 3.27): the agent that ran the
-    /// session is the speaker, with `team` scope. A backend that rejects the
-    /// flags is asked again without them, so its memories are still saved.
-    pub async fn mine_as(&self, artifact: &Path, mode: &str, speaker: &str) {
+    /// `mine <artifact> --mode <mode>`: persist this session's history. The
+    /// agent in the manifest is the speaker, with `team` scope (Phase 9, 3.27).
+    /// A backend that rejects those flags is asked again without them, so its
+    /// memories are still saved. Best-effort — a warning, never an error, so
+    /// memory failures can't fail an otherwise-successful run.
+    pub async fn mine(&self, artifact: &Path, mode: &str) {
         if !artifact.exists() {
             return;
         }
@@ -220,7 +226,7 @@ impl DeepMemoryCmd {
                     "--mode",
                     mode,
                     "--speaker",
-                    speaker,
+                    &self.agent,
                     "--scope",
                     "team",
                 ],
@@ -234,21 +240,14 @@ impl DeepMemoryCmd {
                     "[bwoc-harness] warning: deep-memory mine: {e}; \
                      trying again without --speaker/--scope"
                 );
-                self.mine(artifact, mode).await;
+                self.mine_unattributed(&artifact_str, mode).await;
             }
         }
     }
 
-    /// `mine <artifact> --mode <mode>`: persist this session's history at
-    /// session end. Best-effort — a warning, never an error, so memory
-    /// failures can't fail an otherwise-successful run.
-    pub async fn mine(&self, artifact: &Path, mode: &str) {
-        if !artifact.exists() {
-            return;
-        }
-        let artifact_str = artifact.to_string_lossy().into_owned();
+    async fn mine_unattributed(&self, artifact: &str, mode: &str) {
         match self
-            .invoke(&["mine", &artifact_str, "--mode", mode], MINE_TIMEOUT)
+            .invoke(&["mine", artifact, "--mode", mode], MINE_TIMEOUT)
             .await
         {
             Ok(report) => log_report(&report),
@@ -508,7 +507,7 @@ mod tests {
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         let dm = DeepMemoryCmd::from_cmd(script.to_str()).unwrap();
 
-        dm.mine_as(&script, "run", "agent-a").await;
+        dm.mine(&script, "run").await;
         let mined = std::fs::read_to_string(&log).unwrap();
         assert_eq!(
             mined.trim(),
