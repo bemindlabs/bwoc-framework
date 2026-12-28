@@ -11,7 +11,8 @@
 //! ```text
 //! parent (LLM loop, keys, trust latch)
 //!   │  policy Proceed ──► marshallable?
-//!   │                       │ yes                       │ no (MCP/dynamic/cred)
+//!   │                       │ yes                       │ no (MCP/dynamic/cred,
+//!   │                       │                           │     except memory_search)
 //!   │  socketpair + token   ▼                           ▼
 //!   └─ re-exec self ──► child (one tool, then _exit)    FAIL CLOSED (deny+surface)
 //!        pre_exec: dup2→fd3, close others, setrlimit (CPU/AS/DATA/NOFILE/FSIZE
@@ -625,7 +626,7 @@ pub struct ExecOutcome {
 ///
 /// On **unix production builds**: marshallable tools run in an isolated
 /// re-exec'd child; un-marshallable (dynamic/MCP/credential) tools are denied
-/// fail-closed (C5) — never run in-process.
+/// fail-closed (C5) — never run in-process, except `memory_search`.
 ///
 /// Under **`cfg(test)`** (this crate's own unit tests) the marshallable tool
 /// runs in-process: a unit-test binary's `current_exe()` is the libtest harness,
@@ -644,12 +645,27 @@ pub async fn execute_proceeded(
     os_sandbox: &dyn OsSandbox,
     turn_trust: TrustLevel,
 ) -> ExecOutcome {
-    // C5 applies in every unix build: an un-marshallable tool is denied
-    // fail-closed and never reaches in-process execution.
     #[cfg(unix)]
     let skill = registry
         .get(tool_name)
         .and_then(|t| t.skill_exec().cloned());
+    // The one exception to C5. This tool runs the operator's `deepMemoryCmd`,
+    // which needs its store and often the network (embeddings), and the child
+    // reaches neither. The parent already runs that program at session start and
+    // end, with a scrubbed environment and the same trust check.
+    #[cfg(unix)]
+    if skill.is_none() && tool_name == crate::deep_memory::MEMORY_SEARCH_TOOL {
+        let out = dispatch_rich(registry, tool_name, args_json, ctx).await;
+        return ExecOutcome {
+            content: out.content,
+            images: out.images,
+            denied: false,
+            capability_denied: false,
+        };
+    }
+
+    // C5 applies in every unix build: an un-marshallable tool is denied
+    // fail-closed and never reaches in-process execution.
     #[cfg(unix)]
     if skill.is_none() && !is_marshallable_tool(tool_name) {
         eprintln!(

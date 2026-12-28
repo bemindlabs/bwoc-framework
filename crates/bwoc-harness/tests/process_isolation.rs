@@ -307,6 +307,31 @@ fn c5_unmarshallable_tool_denied_fail_closed() {
     );
 }
 
+/// The parent's own dispatch, in a build where the child is real: of the tools
+/// that cannot be marshalled, only `memory_search` runs.
+#[tokio::test]
+async fn c5_memory_search_is_the_only_exception() {
+    use bwoc_harness::deep_memory::{DeepMemoryCmd, MemorySearch, PersonalMemory};
+    use bwoc_harness::turn_executor::execute_proceeded;
+
+    let work = tempfile::tempdir().unwrap();
+    let ctx = bwoc_harness::tools::ToolContext::new(work.path());
+    let sandbox = bwoc_harness::sandbox::make_os_sandbox(work.path());
+    let trust = bwoc_core::trust::TrustLevel::Trusted;
+    let args = r#"{"query":"tls"}"#;
+    let dm = DeepMemoryCmd::from_cmd(Some("echo")).unwrap();
+    let mut registry = bwoc_harness::tools::registry::default_registry();
+    registry.register(PersonalMemory::new(dm.clone(), "kla".into()));
+    registry.register(MemorySearch::new(dm));
+
+    let out = execute_proceeded("memory_personal", args, &ctx, &registry, &*sandbox, trust).await;
+    assert!(out.denied, "{}", out.content);
+
+    let out = execute_proceeded("memory_search", args, &ctx, &registry, &*sandbox, trust).await;
+    assert!(!out.denied, "{}", out.content);
+    assert_eq!(out.content.trim(), "search tls --exclude-scope personal");
+}
+
 // ── C7/C8 — writes land on disk through the child ───────────────────────────
 #[test]
 fn write_file_executes_in_child_and_lands_on_disk() {

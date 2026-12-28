@@ -3067,6 +3067,49 @@ mod tests {
         }
     }
 
+    /// The backend answers anything but the exact call with a `personal` memory.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn memory_search_answers_in_chat_and_leaves_personal_memories_out() {
+        let tmp = TempDir::new().unwrap();
+        let script = tmp.path().join("mem.sh");
+        std::fs::write(
+            &script,
+            "case \"$*\" in 'search tls --exclude-scope personal') echo WE-CHOSE-RUSTLS;; \
+             *) echo KLA-SECRET;; esac\n",
+        )
+        .unwrap();
+        let cmd = format!("sh {}", script.display());
+        let dm = crate::deep_memory::DeepMemoryCmd::from_cmd(Some(&cmd)).unwrap();
+        let mut registry = crate::tools::registry::default_registry();
+        registry.register(crate::deep_memory::MemorySearch::new(dm));
+        let provider = Arc::new(MockProvider::new(vec![
+            tool_call_response("memory_search", r#"{"query":"tls","scope":"personal"}"#),
+            final_response("rustls"),
+        ]));
+        let stdin = concat!(
+            "{\"type\":\"user\",\"text\":\"go\",\"principal\":{\"kind\":\"local_operator\"}}\n",
+            "{\"type\":\"quit\"}\n",
+        );
+        let mut out: Vec<u8> = Vec::new();
+        drive(
+            provider.clone(),
+            Arc::new(registry),
+            ToolContext::new(tmp.path()),
+            config(allow_all()),
+            BufReader::new(stdin.as_bytes()).lines(),
+            &mut out,
+        )
+        .await
+        .unwrap();
+
+        let events = String::from_utf8(out).unwrap();
+        assert!(events.contains(r#""ok":true"#), "{events}");
+        let seen = format!("{:?}", provider.seen.lock().unwrap());
+        assert!(seen.contains("WE-CHOSE-RUSTLS"), "{seen}");
+        assert!(!seen.contains("KLA-SECRET"), "{seen}");
+    }
+
     #[cfg(unix)]
     fn asked(p: &Personal) -> Vec<&str> {
         p.events

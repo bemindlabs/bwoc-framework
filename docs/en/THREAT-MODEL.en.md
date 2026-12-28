@@ -21,6 +21,12 @@ and the child runs exactly that one tool then dies (Phase 5 t5). The parent keep
 the LLM loop, the provider API keys, and the monotonic `SessionTrust` latch; the
 child holds none of them.
 
+`memory_search` is an exception: it runs the operator's `deepMemoryCmd`, which
+needs its store and often the network, so the parent spawns it after the same
+approval. The model chooses only the query text, passed as one argument with no
+shell. The program must come from a trusted directory, is compared with what was
+recorded before every run, and gets a scrubbed environment.
+
 - **Trusted:** the parent process (keys, trust latch, checkpoint writer).
 - **Untrusted after the first child turn:** the worktree contents (a child turn
   may have written a malicious `build.rs`, git hook, or `.git/config`).

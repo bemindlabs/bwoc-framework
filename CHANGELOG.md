@@ -12,6 +12,14 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - **An agent can ask to use your `personal` memories** (Phase 9, 3.27). In a team that sets `personal = "with-consent"`, `bwoc chat <agent> --team <id> --as <your name>` gives the agent a `memory_personal` tool that searches your own `personal` memories. You see what it found and answer each time; no permission mode or policy answers for you. A yes covers one answer. No other tool runs in that turn, and the memory and the answer are then forgotten: not saved with the session, not posted to the team chat, not mined. Without `--as`, or with nobody at the keyboard, they stay out as before.
 - `bwoc-deep-memory search --exclude-scope <scope>` drops one scope from the answer. A chat session's `memory_search` always passes `--exclude-scope personal`, and asks a backend that rejects the flag again without it.
 
+### Fixed
+
+- **`memory_search` works on Linux and macOS.** The isolated turn executor refused the tool, in chat and in `bwoc run`, so an agent could not search its past memories during a session. The harness now runs the agent's `deepMemoryCmd` for it outside the executor, as it already does at session start and end. Approval works as before.
+
+### Security
+
+- `deepMemoryCmd` is checked before every run, not only when the session starts. If the command, or a file of the directory that it runs, changes during a session, it is not run again until you accept it with `bwoc workspace trust`.
+
 ## [v2026.12.26-4] — 2026-12-26 — 4.3.2
 
 **A trusted directory cannot widen its own permissions** — an edited `harness-policy.toml` can only tighten until you accept it with `bwoc workspace trust`. It also repairs `/settings endpoint`, which 4.3.1 broke in trusted directories.
