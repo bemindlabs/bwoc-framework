@@ -1004,6 +1004,7 @@ pub fn run_session(flags: RuntimeLayer, pick: crate::coding_session::SessionPick
                 agent_path: cwd.clone(),
                 backend_name: r.backend,
                 team_chat: None,
+                person: None,
                 project: Some(bwoc_tui::ProjectSession {
                     model: r.model,
                     endpoint: r.endpoint,

@@ -1698,6 +1698,16 @@ struct ChatArgs {
     /// `--tui` with a harness backend; the agent must be a team member.
     #[arg(long)]
     team: Option<String>,
+    /// Your name in the team, as in `bwoc team say --as`. In a team whose file
+    /// sets `[visibility] personal = "with-consent"`, the agent may then ask to
+    /// use your own `personal` memories for one answer; you see them first.
+    #[arg(
+        long = "as",
+        value_name = "NAME",
+        requires = "team",
+        conflicts_with = "fleet"
+    )]
+    person: Option<String>,
     /// Open the multi-agent **fleet** TUI: a left sidebar of every agent, `Tab`
     /// to switch, one live session per agent. Requires `--tui` with a harness
     /// backend; the named agent's backend/model seed the shared session config.
@@ -1715,6 +1725,7 @@ impl ChatArgs {
             ghostty: self.ghostty,
             tui: self.tui,
             team: self.team,
+            person: self.person,
             fleet: self.fleet,
         }
     }
