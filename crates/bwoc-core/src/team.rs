@@ -21,6 +21,8 @@
 //! claim the same item). Task dependencies encode the order in which
 //! communal work must settle.
 
+use std::path::Path;
+
 use serde::{Deserialize, Serialize};
 
 use crate::time::utc_now_iso8601;
@@ -41,6 +43,64 @@ pub struct Team {
     pub reviewer: Option<String>,
     /// UTC ISO 8601 creation stamp.
     pub created_at: String,
+    /// What a participant may see, and whether a `personal` memory may ever
+    /// reach a turn (Phase 9, 3.29). Absent = the safe defaults.
+    #[serde(default, skip_serializing_if = "Visibility::is_default")]
+    pub visibility: Visibility,
+}
+
+/// One team's visibility rule (Phase 9, 3.29).
+///
+/// The default is the safe reading and needs no file: a participant sees what
+/// is theirs and what the team shares, and a `personal` memory never enters a
+/// turn. A team that wants something else says so in its own file,
+/// `.bwoc/teams/<id>.toml`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Visibility {
+    /// What a participant sees: any of `own`, `shared`.
+    #[serde(default = "default_see")]
+    pub see: Vec<String>,
+    /// `never` (default) or `with-consent`.
+    #[serde(default = "default_personal")]
+    pub personal: String,
+    /// Who may lift the `personal` rule: `operator` (default).
+    #[serde(default = "default_lift")]
+    pub lift: String,
+}
+
+fn default_see() -> Vec<String> {
+    vec!["own".to_string(), "shared".to_string()]
+}
+fn default_personal() -> String {
+    "never".to_string()
+}
+fn default_lift() -> String {
+    "operator".to_string()
+}
+
+impl Default for Visibility {
+    fn default() -> Self {
+        Self {
+            see: default_see(),
+            personal: default_personal(),
+            lift: default_lift(),
+        }
+    }
+}
+
+impl Visibility {
+    pub fn is_default(&self) -> bool {
+        *self == Visibility::default()
+    }
+
+    /// Did this team opt in to `personal` memories, with the lift kept the
+    /// operator's? A rule that lets anyone lift it is not a rule.
+    ///
+    /// This is the team's half only: a `personal` memory also needs its owner's
+    /// consent for the one call, and no session can ask for that yet.
+    pub fn allows_personal(&self) -> bool {
+        self.personal == "with-consent" && self.lift == "operator"
+    }
 }
 
 /// `true` iff `id` is exactly one normal path component (not empty, `.`, `..`,
@@ -63,7 +123,18 @@ impl Team {
             members,
             reviewer: None,
             created_at: utc_now_iso8601(),
+            visibility: Visibility::default(),
         }
+    }
+
+    /// The team a chat log belongs to. The log is `.bwoc/teams/<id>/chat.jsonl`
+    /// and the team is defined beside that directory, in `.bwoc/teams/<id>.toml`.
+    /// `None` when there is no such team or its file does not parse.
+    pub fn for_chat_log(chat_log: &Path) -> Option<Team> {
+        let team_dir = chat_log.parent()?;
+        let id = team_dir.file_name()?.to_str()?;
+        let body = std::fs::read_to_string(team_dir.with_file_name(format!("{id}.toml"))).ok()?;
+        Team::from_toml(&body).ok()
     }
 
     /// Parse a `<team-id>.toml` document. Callers join `id` into a path, so an
@@ -773,6 +844,28 @@ mod tests {
         let back = Team::from_toml(&t.to_toml().unwrap()).unwrap();
         assert_eq!(back.reviewer.as_deref(), Some("agent-yanluo"));
         assert_eq!(back, t);
+    }
+
+    #[test]
+    fn visibility_defaults_to_the_safe_reading_and_roundtrips() {
+        let plain = Team::new("squad", vec!["agent-pi".into()]);
+        assert_eq!(plain.visibility, Visibility::default());
+        assert!(!plain.visibility.allows_personal());
+        // A default rule stays out of the file, so a team written before 3.29
+        // reads back identically.
+        assert!(!plain.to_toml().unwrap().contains("[visibility]"));
+
+        // A team that opts in says so, and it roundtrips.
+        let mut t = plain.clone();
+        t.visibility.personal = "with-consent".into();
+        assert!(t.visibility.allows_personal());
+        let back = Team::from_toml(&t.to_toml().unwrap()).unwrap();
+        assert_eq!(back.visibility, t.visibility);
+
+        // Only the operator may lift it — a rule anyone can lift is not one.
+        let mut loosened = t.clone();
+        loosened.visibility.lift = "anyone".into();
+        assert!(!loosened.visibility.allows_personal());
     }
 
     #[test]

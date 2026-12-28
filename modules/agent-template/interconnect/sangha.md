@@ -53,7 +53,7 @@ created_at = "2026-05-23T06:47:15Z"
 - **`deps`** is a list of task ids that must be `completed` before a task is claimable. Omitted when empty.
 - **`claimed_by`** is set on claim and kept through completion (audit trail of who did the work).
 
-**A `personal` memory stays out of every turn.** Tier 2 recall leaves it out at session start and in the agent's `memory_search`. The operator reads it with `bwoc memory search <query> <agent> --tier 2 --scope personal`. There is no per-team setting for this.
+**A `personal` memory stays out of every turn.** Tier 2 recall leaves it out at session start and in the agent's `memory_search`. The operator reads it with `bwoc memory search <query> <agent> --tier 2 --scope personal`. A team may record its rule in a `[visibility]` table in its own file; `personal = "with-consent"` there does not change this yet, because no session can ask the memory's owner for consent, and a chat session in that team says so on stderr.
 
 ### Task state machine
 

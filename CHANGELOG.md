@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- **A team can state its visibility rule** (Phase 9, 3.29). A team's file, `.bwoc/teams/<id>.toml`, may carry a `[visibility]` table: `see`, `personal` and `lift`. Without it the defaults are own + shared, and `personal` never. `personal = "with-consent"` does not let a `personal` memory into a turn yet, because nothing asks its owner for consent: a chat session in such a team says so on stderr and keeps those memories out. `see` is recorded and not read yet.
+- `bwoc-deep-memory search --exclude-scope <scope>` drops one scope from the answer. A chat session's `memory_search` always passes `--exclude-scope personal`, and asks a backend that rejects the flag again without it.
+
 ## [v2026.12.26-4] — 2026-12-26 — 4.3.2
 
 **A trusted directory cannot widen its own permissions** — an edited `harness-policy.toml` can only tighten until you accept it with `bwoc workspace trust`. It also repairs `/settings endpoint`, which 4.3.1 broke in trusted directories.

@@ -47,6 +47,9 @@ pub struct Memory {
 pub struct Filter {
     pub by: Option<String>,
     pub scope: Option<String>,
+    /// Scopes to drop from the answer (Phase 9, 3.29): a team whose rule keeps
+    /// `personal` out of a turn asks for that here.
+    pub exclude_scope: Option<String>,
 }
 
 /// The scope recall leaves out unless a search names it (Phase 9). Recall is
@@ -375,6 +378,11 @@ impl Store {
             Some(scope) => scored.retain(|m| &m.scope == scope),
             None => scored.retain(|m| m.scope != PERSONAL),
         }
+        // Phase 9 (3.29): a team's visibility rule can subtract another named
+        // scope on top of the default. `scope` selects, `exclude_scope` drops.
+        if let Some(excluded) = filter.and_then(|f| f.exclude_scope.as_ref()) {
+            scored.retain(|m| &m.scope != excluded);
+        }
         scored.sort_by(|a, b| b.score.total_cmp(&a.score));
         scored.truncate(limit);
         Ok(scored)
@@ -604,10 +612,11 @@ mod tests {
             s.insert_attributed(text, text, "m", 1, &v, "", "kla", scope)
                 .unwrap();
         }
-        let search = |by: Option<&str>, scope: Option<&str>| {
+        let search = |by: Option<&str>, scope: Option<&str>, exclude: Option<&str>| {
             let f = Filter {
                 by: by.map(str::to_string),
                 scope: scope.map(str::to_string),
+                exclude_scope: exclude.map(str::to_string),
             };
             let hits = s.search_filtered(&v, 10, "", Some(&f)).unwrap();
             let mut texts: Vec<_> = hits.into_iter().map(|m| m.text).collect();
@@ -618,9 +627,12 @@ mod tests {
         let recent: Vec<_> = s.recent(2).unwrap().into_iter().map(|m| m.text).collect();
         assert_eq!(recent, ["kept", "ours"]);
         assert_eq!(s.search(&v, 10, "").unwrap().len(), 2);
-        assert_eq!(search(None, None), ["kept", "ours"]);
-        assert_eq!(search(Some("kla"), None), ["kept", "ours"]);
-        assert_eq!(search(None, Some("personal")), ["mine"]);
+        assert_eq!(search(None, None, None), ["kept", "ours"]);
+        assert_eq!(search(Some("kla"), None, None), ["kept", "ours"]);
+        assert_eq!(search(None, Some("personal"), None), ["mine"]);
+        // Phase 9 (3.29): `exclude_scope` subtracts on top of the default, so a
+        // team rule can also drop `participant`, leaving only the shared row.
+        assert_eq!(search(None, None, Some("participant")), ["ours"]);
     }
 
     #[test]
