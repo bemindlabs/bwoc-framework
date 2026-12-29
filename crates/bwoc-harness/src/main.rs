@@ -867,10 +867,10 @@ async fn run() -> HarnessResult<()> {
                 let path = bwoc_dir.join("last-run.md");
                 let _ = std::fs::create_dir_all(&bwoc_dir);
                 if std::fs::write(&path, transcript).is_ok() {
-                    dm.mine_as(&path, "run", &args.agent).await;
+                    dm.mine(&path, "run").await;
                 }
             }
-            (Err(_), Some(artifact)) => dm.mine_as(artifact, "run", &args.agent).await,
+            (Err(_), Some(artifact)) => dm.mine(artifact, "run").await,
             (Err(_), None) => {}
         }
     }
@@ -1843,7 +1843,7 @@ async fn run_chat_mode(
     // the whole session regardless of how it ended.
     if let Some(dm) = &deep_memory {
         let mode = if headless { "served" } else { "chat" };
-        dm.mine_as(&session_path, mode, &args.agent).await;
+        dm.mine(&session_path, mode).await;
     }
 
     outcome

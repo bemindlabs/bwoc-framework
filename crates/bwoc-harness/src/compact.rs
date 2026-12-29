@@ -573,16 +573,23 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn engine_mines_folded_content_when_tier2_configured() {
-        // Workdir with a manifest whose deepMemoryCmd is `true` (exit 0, no
-        // output) — asserts the synergy path writes the artifact and doesn't
-        // disturb the outcome.
+        // Workdir with a manifest whose deepMemoryCmd logs its arguments —
+        // asserts the synergy path writes the artifact, mines it as the
+        // manifest's agent and doesn't disturb the outcome.
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join("config.manifest.json"),
             r#"{"name":"t","agentId":"agent-t","agentRole":"r","primaryModel":"m",
                 "memoryPath":"memories/","lintCmd":"true","formatCmd":"true",
-                "testCmd":"true","buildCmd":"true","deepMemoryCmd":"true",
-                "version":"1"}"#,
+                "testCmd":"true","buildCmd":"true","deepMemoryCmd":"sh DIR/mem.sh",
+                "version":"1"}"#
+                .replace("DIR", &dir.path().display().to_string()),
+        )
+        .unwrap();
+        let log = dir.path().join("mined");
+        std::fs::write(
+            dir.path().join("mem.sh"),
+            format!("echo \"$*\" >> '{}'\n", log.display()),
         )
         .unwrap();
         std::fs::write(dir.path().join(".test-trusted"), "").unwrap();
@@ -594,6 +601,8 @@ mod tests {
         assert!(artifact.is_file(), "folded content must be persisted");
         let body = std::fs::read_to_string(artifact).unwrap();
         assert!(body.contains("THE SUMMARY"));
+        let mined = std::fs::read_to_string(log).unwrap();
+        assert!(mined.contains("--speaker agent-t --scope team"), "{mined}");
     }
 
     /// GATE t3 — defense in depth survives compaction (C1 + message-level taint).
