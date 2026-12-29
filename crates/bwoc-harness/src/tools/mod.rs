@@ -64,6 +64,10 @@ pub struct ToolContext {
     ///
     /// [`with_memory_dir`]: ToolContext::with_memory_dir
     pub memory_dir: PathBuf,
+    /// Keep executed programs from writing `.bwoc/` and `config.manifest.json`
+    /// ([`crate::jail::JailSpec::seal_control_plane`]). Set in an unattended
+    /// directory, where a command may run on a turn nobody reviewed.
+    pub seal_control_plane: bool,
 }
 
 impl ToolContext {
@@ -74,6 +78,7 @@ impl ToolContext {
             memory_dir: workdir.join("memories"),
             workdir,
             confine: true,
+            seal_control_plane: false,
         }
     }
 
@@ -86,6 +91,7 @@ impl ToolContext {
             memory_dir: workdir.join("memories"),
             workdir,
             confine: false,
+            seal_control_plane: false,
         }
     }
 
@@ -94,6 +100,12 @@ impl ToolContext {
     /// and eval keep the `workdir/memories` default.
     pub fn with_memory_dir(mut self, dir: impl Into<PathBuf>) -> Self {
         self.memory_dir = dir.into();
+        self
+    }
+
+    /// Set [`Self::seal_control_plane`]. Builder-style.
+    pub fn with_sealed_control_plane(mut self, seal: bool) -> Self {
+        self.seal_control_plane = seal;
         self
     }
 

@@ -8,6 +8,7 @@
 //! ever grow to a full interactive TUI (panels, keybindings), promote
 //! at that point.
 
+use bwoc_core::design;
 use std::io::{self, IsTerminal};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -142,33 +143,36 @@ pub fn print() {
 /// Bundle of ANSI escapes. `none()` returns empty strings so the same
 /// `println!` calls work uncolored in pipes and CI.
 struct Colors {
-    bold: &'static str,
-    dim: &'static str,
-    bold_yellow: &'static str,
-    bold_cyan: &'static str,
-    yellow: &'static str,
-    reset: &'static str,
+    bold: String,
+    dim: String,
+    bold_yellow: String,
+    bold_cyan: String,
+    yellow: String,
+    reset: String,
 }
 
 impl Colors {
     fn ansi() -> Self {
+        // Brand palette from `bwoc_core::design`: saffron for the wordmark and
+        // what the reader acts on, warm off-white for headings, on a 24-bit
+        // terminal; the named ANSI colours everywhere else.
         Self {
-            bold: "\x1b[1m",
-            dim: "\x1b[2m",
-            bold_yellow: "\x1b[1;33m",
-            bold_cyan: "\x1b[1;36m",
-            yellow: "\x1b[33m",
-            reset: "\x1b[0m",
+            bold: "\x1b[1m".to_string(),
+            dim: "\x1b[2m".to_string(),
+            bold_yellow: design::color::ACCENT.fg_escape(true),
+            bold_cyan: design::color::TEXT.fg_escape(true),
+            yellow: design::color::ACCENT.fg_escape(false),
+            reset: "\x1b[0m".to_string(),
         }
     }
     fn none() -> Self {
         Self {
-            bold: "",
-            dim: "",
-            bold_yellow: "",
-            bold_cyan: "",
-            yellow: "",
-            reset: "",
+            bold: String::new(),
+            dim: String::new(),
+            bold_yellow: String::new(),
+            bold_cyan: String::new(),
+            yellow: String::new(),
+            reset: String::new(),
         }
     }
 }

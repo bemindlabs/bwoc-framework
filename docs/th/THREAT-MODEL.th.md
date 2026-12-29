@@ -21,6 +21,12 @@ nav_order: 15
 LLM loop, provider API keys และ latch `SessionTrust` แบบ monotonic เอาไว้ ส่วน
 child ไม่ได้ถืออะไรเลย
 
+`memory_search` เป็นข้อยกเว้น: tool นี้รัน `deepMemoryCmd` ของ operator ซึ่งต้องใช้
+store ของมันและมักต้องใช้ network ดังนั้น parent จึง spawn โปรแกรมนั้นเองหลังผ่านการ
+อนุมัติชุดเดียวกัน โมเดลเลือกได้แค่ข้อความค้นหา ซึ่งส่งเป็น argument เดียวโดยไม่ผ่าน shell
+โปรแกรมต้องมาจาก directory ที่เชื่อถือ ถูกเทียบกับค่าที่บันทึกไว้ก่อนรันทุกครั้ง และได้
+environment ที่ตัดความลับออกแล้ว
+
 - **เชื่อถือได้ (Trusted):** process ของ parent (เก็บ keys, trust latch, เป็นผู้เขียน checkpoint)
 - **ไม่เชื่อถือหลัง child turn แรก:** เนื้อหาใน worktree (child turn อาจเขียน
   `build.rs`, git hook หรือ `.git/config` ที่เป็นอันตรายไว้)

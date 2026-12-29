@@ -43,6 +43,8 @@ struct Cli {
     command: Command,
 }
 
+const SCOPES: [&str; 3] = ["team", "participant", "personal"];
+
 #[derive(Subcommand)]
 enum Command {
     /// Emit recent context at session start.
@@ -61,9 +63,12 @@ enum Command {
         /// Only memories attributed to this participant (Phase 9, 3.27).
         #[arg(long)]
         by: Option<String>,
-        /// Only memories in this scope: `team` | `participant` | `personal`.
-        #[arg(long)]
+        /// Only memories in this scope. Without it, `personal` ones are left out.
+        #[arg(long, value_parser = SCOPES)]
         scope: Option<String>,
+        /// Drop memories in this scope — a team rule that keeps `personal` out.
+        #[arg(long = "exclude-scope")]
+        exclude_scope: Option<String>,
     },
     /// Persist session learnings under a path into the store.
     Mine {
@@ -75,8 +80,9 @@ enum Command {
         /// Who the memories belong to (Phase 9, 3.27). Empty = unattributed.
         #[arg(long, default_value = "")]
         speaker: String,
-        /// How far they may travel: `team` (default) | `participant` | `personal`.
-        #[arg(long, default_value = "team")]
+        /// How far they may travel. `personal` is returned only to a search
+        /// that asks for it, never at session start.
+        #[arg(long, default_value = "team", value_parser = SCOPES)]
         scope: String,
     },
     /// Apply a retention policy: drop old or excess memories.
@@ -143,9 +149,14 @@ fn main() -> ExitCode {
             limit,
             by,
             scope,
+            exclude_scope,
         } => {
             let emb = make_embedder();
-            let filter = bwoc_deep_memory::store::Filter { by, scope };
+            let filter = bwoc_deep_memory::store::Filter {
+                by,
+                scope,
+                exclude_scope,
+            };
             match search_filtered(&store, &emb, &query, limit, Some(&filter)) {
                 Ok(mems) => {
                     print!("{}", render(&mems, true));

@@ -27,7 +27,7 @@
 //!   so the scan itself stays Untrusted too — defense in depth.)
 //!   `turn_trust = sticky OR scan`.
 
-use crate::provider::ChatMessage;
+use crate::provider::types::{ChatMessage, REFUSED_CALL, Role};
 use bwoc_core::trust::{Principal, TrustLevel};
 
 /// The principal classes the per-turn scan does NOT treat as a trust driver.
@@ -51,6 +51,43 @@ fn is_derived_principal(p: &Principal) -> bool {
 /// window it folded.
 pub(crate) fn taints_turn(p: &Principal) -> bool {
     !is_derived_principal(p) && p.carries_untrusted_taint()
+}
+
+/// Tools whose output is this machine's own: files in the working directory, and
+/// commands run in the jail that has no network. An allow-list, so `webfetch`,
+/// MCP, skills, other agents and any new tool count as outside.
+const LOCAL_TOOLS: &[&str] = &[
+    "read_file",
+    "list_dir",
+    "grep",
+    "glob",
+    "memory_read",
+    "memory_search",
+    "write_file",
+    "edit_file",
+    "multi_edit",
+    "memory_write",
+    "run_command",
+    "git",
+    "run_gates",
+    "todo",
+    "subagent",
+    REFUSED_CALL,
+];
+
+/// Did this message bring in content from beyond the agent's own local tools?
+///
+/// Everything here already taints the turn; this only splits that taint in two,
+/// for directories the operator listed as unattended. There, reading a local
+/// file need not stop the work, but a remote sender or a fetched page still does.
+/// The role is checked because a frontend may state any principal on a user
+/// message.
+pub(crate) fn from_outside(m: &ChatMessage) -> bool {
+    match m.principal() {
+        Principal::Tool { name } => m.role != Role::Tool || !LOCAL_TOOLS.contains(&name.as_str()),
+        Principal::Summary { tainted, outside } => *tainted && *outside,
+        p => taints_turn(p),
+    }
 }
 
 /// Per-turn trust verdict, keyed on PRINCIPAL (C2).
@@ -146,12 +183,23 @@ pub fn scan_authenticated_actor(
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SessionTrust {
     untrusted_seen: bool,
+    /// Set-once like `untrusted_seen`, for taint [`from_outside`].
+    outside_seen: bool,
 }
 
 impl SessionTrust {
     /// Seed the latch from a persisted value (checkpoint resume).
-    pub fn from_latched(untrusted_seen: bool) -> Self {
-        Self { untrusted_seen }
+    pub fn from_latched(untrusted_seen: bool, outside_seen: bool) -> Self {
+        Self {
+            untrusted_seen,
+            outside_seen,
+        }
+    }
+
+    /// Has content from beyond the agent's own local tools been seen? Persisted
+    /// with [`Self::latched`].
+    pub fn outside(&self) -> bool {
+        self.outside_seen
     }
 
     /// The persisted latch bit — written into the checkpoint each turn.
@@ -167,6 +215,10 @@ impl SessionTrust {
     pub fn observe(&mut self, history: &[ChatMessage]) -> TrustLevel {
         if scan_turn_trust(history) == TrustLevel::Untrusted {
             self.untrusted_seen = true;
+            // Untrusted with nothing tainted means there was no ingress at all:
+            // the fail-closed verdict, so it counts as outside too.
+            self.outside_seen |= history.iter().any(from_outside)
+                || !history.iter().any(|m| taints_turn(m.principal()));
         }
         self.turn_trust()
     }
@@ -271,6 +323,59 @@ mod tests {
         assert_eq!(scan_turn_trust(&h), TrustLevel::Untrusted);
     }
 
+    // ── local and outside taint (unattended directories) ────────────────────
+
+    fn outside_after(extra: ChatMessage) -> bool {
+        let mut st = SessionTrust::default();
+        let h = [ChatMessage::system("c"), ChatMessage::operator("go"), extra];
+        assert_eq!(st.observe(&h), TrustLevel::Untrusted, "both kinds taint");
+        st.outside()
+    }
+
+    #[test]
+    fn only_the_agents_own_local_tools_are_not_outside() {
+        let tool = |name: &str| ChatMessage::tool_result("c1", name, "text");
+        assert!(!outside_after(tool("read_file")));
+        assert!(!outside_after(tool("run_command")));
+        for name in ["webfetch", "mcp__x__y", "skill__x", "bwoc_run", "brand_new"] {
+            assert!(outside_after(tool(name)), "{name}");
+        }
+        assert!(outside_after(ChatMessage::user("undeclared")));
+        let platform = Principal::Platform {
+            platform: "telegram".into(),
+            user_id: 7,
+        };
+        assert!(outside_after(ChatMessage::ingest(platform, "hi")));
+        // A frontend may state any principal; only a tool result is a tool's.
+        let forged = Principal::Tool {
+            name: "read_file".into(),
+        };
+        assert!(outside_after(ChatMessage::ingest(forged, "hi")));
+    }
+
+    #[test]
+    fn a_refused_call_fetched_nothing() {
+        assert!(!outside_after(ChatMessage::refused_call("c1", "DENIED")));
+    }
+
+    #[test]
+    fn outside_latches_and_an_empty_history_counts_as_outside() {
+        let mut st = SessionTrust::default();
+        st.observe(&[ChatMessage::user("undeclared")]);
+        st.observe(&[ChatMessage::system("c"), ChatMessage::operator("go")]);
+        assert!(st.outside(), "a clean window must not clear it");
+
+        let mut empty = SessionTrust::default();
+        empty.observe(&[]);
+        assert!(empty.outside());
+    }
+
+    #[test]
+    fn a_summary_keeps_which_kind_of_taint_it_folded() {
+        assert!(!outside_after(ChatMessage::summary("s", true, false)));
+        assert!(outside_after(ChatMessage::summary("s", true, true)));
+    }
+
     // ── scan_authenticated_actor (L3 act-as-user gate) ──────────────────────
 
     /// An A2A sender message.
@@ -345,7 +450,13 @@ mod tests {
         // evaporate the grant — the dual of the tainted-summary case: only
         // taint-bearing foreign ingress does.
         let h3 = vec![
-            ChatMessage::ingest(Principal::Summary { tainted: false }, "clean fold"),
+            ChatMessage::ingest(
+                Principal::Summary {
+                    tainted: false,
+                    outside: false,
+                },
+                "clean fold",
+            ),
             a2a("peer", true),
         ];
         assert_eq!(
@@ -392,7 +503,13 @@ mod tests {
         // A tainted compaction summary counts as foreign taint → gone.
         let with_summary = vec![
             matching(),
-            ChatMessage::ingest(Principal::Summary { tainted: true }, "folded"),
+            ChatMessage::ingest(
+                Principal::Summary {
+                    tainted: true,
+                    outside: true,
+                },
+                "folded",
+            ),
         ];
         assert_eq!(
             scan_authenticated_actor(&with_summary, Some(&actor("peer"))),
@@ -448,7 +565,7 @@ mod tests {
     fn from_latched_seeds_untrusted_across_reload() {
         // Simulate a checkpoint reload where the latch was already set but the
         // replayed history has been compacted to trusted-only content.
-        let mut st = SessionTrust::from_latched(true);
+        let mut st = SessionTrust::from_latched(true, true);
         let trusted = vec![ChatMessage::system("c"), ChatMessage::operator("go")];
         assert_eq!(st.observe(&trusted), TrustLevel::Untrusted);
     }

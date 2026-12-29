@@ -53,6 +53,18 @@ created_at = "2026-05-23T06:47:15Z"
 - **`deps`** is a list of task ids that must be `completed` before a task is claimable. Omitted when empty.
 - **`claimed_by`** is set on claim and kept through completion (audit trail of who did the work).
 
+**A `personal` memory enters a turn only when its owner allows it, one answer at a time.** Tier 2 recall leaves it out at session start and in the agent's `memory_search`. The operator reads it with `bwoc memory search <query> <agent> --tier 2 --scope personal`. For an agent to use one:
+
+1. The memory names its owner: `bwoc memory mine <path> <agent> --scope personal --speaker kla`.
+2. The team opts in, in its own file:
+   ```toml
+   [visibility]
+   personal = "with-consent"
+   ```
+3. The owner is at the keyboard and says so: `bwoc chat <agent> --team <id> --as kla`.
+
+The agent can then search that person's own `personal` memories, nobody else's. The owner sees the exact text and answers each time. After a yes, the agent can only answer: no other tool runs in that turn. The memory and the answer are then forgotten, so they reach neither the saved session, the team chat nor Tier 2. A session with nobody to ask (`--headless`, a connector, an unattended directory) never searches them. `--as` is taken at its word, as in `bwoc team say --as`.
+
 ### Task state machine
 
 ```

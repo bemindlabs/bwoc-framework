@@ -23,6 +23,7 @@
 //! `RunError` handling for launching agent processes) — these are different
 //! needs, not one abstraction, so they are kept separate rather than merged.
 
+use bwoc_core::design;
 use serde_json::Value;
 use std::io::IsTerminal;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -637,9 +638,9 @@ pub fn notify_if_drifted(is_update_command: bool) {
 /// only when stderr is a TTY.
 fn print_drift_notice(current: &str, latest: &str) {
     let (yellow, reset) = if std::io::stderr().is_terminal() {
-        ("\x1b[1;33m", "\x1b[0m")
+        (design::color::ACCENT.fg_escape(true), "\x1b[0m".to_string())
     } else {
-        ("", "")
+        (String::new(), String::new())
     };
     eprintln!("{yellow}⬆ bwoc {latest} available (you have {current}) — run 'bwoc update'{reset}");
 }

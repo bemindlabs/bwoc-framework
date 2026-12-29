@@ -107,10 +107,23 @@ pub enum Principal {
     /// [`carries_untrusted_taint`](Principal::carries_untrusted_taint), which the
     /// per-turn scan uses: a clean summary does not force a turn Untrusted, but
     /// it can never *vouch* its way up to the constitution's trust either.
-    Summary { tainted: bool },
+    ///
+    /// `outside` says whether any of that taint came from beyond the agent's own
+    /// local tools (a remote sender, a fetched page). It matters only in a
+    /// directory the operator listed as unattended. A summary written before the
+    /// field existed reads as `true`, the strict value.
+    Summary {
+        tainted: bool,
+        #[serde(default = "outside_unless_stated")]
+        outside: bool,
+    },
     /// Provenance not declared / not recognized — the fail-closed default.
     #[default]
     Unknown,
+}
+
+fn outside_unless_stated() -> bool {
+    true
 }
 
 impl Principal {
@@ -146,7 +159,7 @@ impl Principal {
     /// over-tainted into latching every post-compaction session Untrusted.
     pub fn carries_untrusted_taint(&self) -> bool {
         match self {
-            Principal::Summary { tainted } => *tainted,
+            Principal::Summary { tainted, .. } => *tainted,
             other => other.trust() == TrustLevel::Untrusted,
         }
     }
@@ -242,7 +255,10 @@ mod tests {
             // Listed in its `tainted` form: a Summary is never Trusted (see
             // `exactly_two_principals_are_trusted`), and this representative
             // proves it stays out of the trusted set.
-            Principal::Summary { tainted: true },
+            Principal::Summary {
+                tainted: true,
+                outside: true,
+            },
             Principal::Unknown,
         ]
     }
@@ -300,11 +316,19 @@ mod tests {
         // taint flag — this is what stops a forged untainted summary on disk /
         // the wire from laundering into Trusted (see the proptests below).
         assert_eq!(
-            Principal::Summary { tainted: true }.trust(),
+            Principal::Summary {
+                tainted: true,
+                outside: true
+            }
+            .trust(),
             TrustLevel::Untrusted
         );
         assert_eq!(
-            Principal::Summary { tainted: false }.trust(),
+            Principal::Summary {
+                tainted: false,
+                outside: true
+            }
+            .trust(),
             TrustLevel::Untrusted
         );
     }
@@ -313,8 +337,20 @@ mod tests {
     fn carries_untrusted_taint_reads_summary_flag_but_trust_for_others() {
         // For a Summary, taint follows the max-taint flag (NOT trust()): a clean
         // fold carries none, a dirty fold carries it.
-        assert!(!Principal::Summary { tainted: false }.carries_untrusted_taint());
-        assert!(Principal::Summary { tainted: true }.carries_untrusted_taint());
+        assert!(
+            !Principal::Summary {
+                tainted: false,
+                outside: true
+            }
+            .carries_untrusted_taint()
+        );
+        assert!(
+            Principal::Summary {
+                tainted: true,
+                outside: true
+            }
+            .carries_untrusted_taint()
+        );
         // For every other principal it is exactly `trust() == Untrusted`.
         assert!(!Principal::LocalOperator.carries_untrusted_taint());
         assert!(!Principal::SelfAgent.carries_untrusted_taint());
@@ -331,6 +367,12 @@ mod tests {
             let back: Principal = serde_json::from_str(&line).unwrap();
             assert_eq!(p, back, "round-trip failed for {p:?}");
         }
+    }
+
+    #[test]
+    fn a_summary_without_the_outside_field_reads_as_outside() {
+        let p: Principal = serde_json::from_str(r#"{"kind":"summary","tainted":true}"#).unwrap();
+        assert!(matches!(p, Principal::Summary { outside: true, .. }));
     }
 
     #[test]

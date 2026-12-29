@@ -1288,7 +1288,8 @@ enum MemoryAction {
     },
     /// Search memory. Tier 1 (default): case-insensitive substring match across
     /// `.bwoc/memory/` entries. `--tier 2 <query> <agent>`: the agent's deep-memory
-    /// backend (`deepMemoryCmd search "<query>"`).
+    /// backend (`deepMemoryCmd search "<query>"`), in the agent's directory and
+    /// in the workspace if it has a store in both.
     Search {
         /// Substring (tier 1) or query (tier 2) to search for.
         query: String,
@@ -1299,6 +1300,13 @@ enum MemoryAction {
         /// Memory tier: `1` = workspace entries, `2` = per-agent deep memory.
         #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=2))]
         tier: u8,
+        /// Only memories from this speaker, e.g. `agent-foo` (tier 2 only).
+        #[arg(long)]
+        by: Option<String>,
+        /// Only memories in this scope: `team` | `participant` | `personal`
+        /// (tier 2 only).
+        #[arg(long, value_parser = parse_memory_scope)]
+        scope: Option<bwoc_core::deep_memory::MemoryScope>,
         /// Workspace root. Resolution chain same as `memory list`.
         #[arg(long = "workspace")]
         workspace: Option<PathBuf>,
@@ -1342,12 +1350,17 @@ enum MemoryAction {
         #[arg(long)]
         speaker: Option<String>,
         /// How far they may travel: `team` (default) | `participant` | `personal`.
-        #[arg(long, default_value = "team")]
-        scope: String,
+        #[arg(long, value_parser = parse_memory_scope)]
+        scope: Option<bwoc_core::deep_memory::MemoryScope>,
         /// Workspace root. Resolution: --workspace > BWOC_WORKSPACE env > ancestor walk > cwd.
         #[arg(long = "workspace")]
         workspace: Option<PathBuf>,
     },
+}
+
+fn parse_memory_scope(s: &str) -> Result<bwoc_core::deep_memory::MemoryScope, String> {
+    bwoc_core::deep_memory::MemoryScope::parse(s)
+        .ok_or_else(|| "expected `team`, `participant` or `personal`".to_string())
 }
 
 /// Generic `bwoc doc <kind> <action>` subcommand — resolves built-in OR
@@ -1686,6 +1699,16 @@ struct ChatArgs {
     /// `--tui` with a harness backend; the agent must be a team member.
     #[arg(long)]
     team: Option<String>,
+    /// Your name in the team, as in `bwoc team say --as`. In a team whose file
+    /// sets `[visibility] personal = "with-consent"`, the agent may then ask to
+    /// use your own `personal` memories for one answer; you see them first.
+    #[arg(
+        long = "as",
+        value_name = "NAME",
+        requires = "team",
+        conflicts_with = "fleet"
+    )]
+    person: Option<String>,
     /// Open the multi-agent **fleet** TUI: a left sidebar of every agent, `Tab`
     /// to switch, one live session per agent. Requires `--tui` with a harness
     /// backend; the named agent's backend/model seed the shared session config.
@@ -1703,6 +1726,7 @@ impl ChatArgs {
             ghostty: self.ghostty,
             tui: self.tui,
             team: self.team,
+            person: self.person,
             fleet: self.fleet,
         }
     }
@@ -2475,6 +2499,11 @@ enum WorkspaceCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Trust a directory, and accept the programs and addresses its files name now.
+    Trust {
+        /// Workspace, agent or project directory. Defaults to current directory.
+        path: Option<PathBuf>,
+    },
 }
 
 #[derive(Args, Debug)]
@@ -2994,6 +3023,7 @@ fn main() -> ExitCode {
                 WorkspaceCommand::Prune { path, apply, json } => {
                     workspace::run_prune(workspace::PruneArgs { path, apply, json })
                 }
+                WorkspaceCommand::Trust { path } => workspace::run_trust(path),
             };
             ExitCode::from(u8::try_from(code).unwrap_or(1))
         }
@@ -3178,6 +3208,8 @@ fn main() -> ExitCode {
                     query,
                     agent,
                     tier: 2,
+                    by,
+                    scope,
                     workspace,
                     json,
                 } => match (agent, json) {
@@ -3190,13 +3222,20 @@ fn main() -> ExitCode {
                         exit::USAGE
                     }
                     (Some(agent), false) => deep_memory_cmd::run(deep_memory_cmd::Tier2Args {
-                        action: deep_memory_cmd::Tier2Action::Search { query },
+                        action: deep_memory_cmd::Tier2Action::Search {
+                            query,
+                            filter: bwoc_core::deep_memory::MemoryFilter { by, scope },
+                        },
                         agent,
                         workspace,
                     }),
                 },
                 MemoryAction::Search { agent: Some(_), .. } => {
                     eprintln!("bwoc memory search: <AGENT> only applies to --tier 2");
+                    exit::USAGE
+                }
+                MemoryAction::Search { by, scope, .. } if by.is_some() || scope.is_some() => {
+                    eprintln!("bwoc memory search: --by and --scope only apply to --tier 2");
                     exit::USAGE
                 }
                 MemoryAction::Mine {
@@ -3210,9 +3249,7 @@ fn main() -> ExitCode {
                     action: deep_memory_cmd::Tier2Action::Mine {
                         path,
                         mode,
-                        // The agent is the speaker unless the operator names
-                        // someone else — a person's note should say so.
-                        speaker: speaker.unwrap_or_else(|| agent.clone()),
+                        speaker,
                         scope,
                     },
                     agent,

@@ -82,10 +82,10 @@ proposed → discussing → voting → resolved
 
 | คำสั่ง | อินพุต | เอาต์พุต | ผลข้างเคียง |
 |---|---|---|---|
-| `propose` | `--decision-id <id>` และ (`--template <tid>` \| `--question <q> --options a,b`); ทางเลือก `--team <id>` \| `--participants a,b`, `--effect advisory\|binding` (ค่าตั้งต้น `advisory`), `--evidence <kind:value>` (ซ้ำได้) | เรกคอร์ดการตัดสินใจใหม่ (`status=proposed`) | สร้าง `<id>.json` ปฏิเสธการเขียนทับ id ที่มีอยู่ |
+| `propose` | `--decision-id <id>` และ (`--template <tid>` \| `--question <q> --options a,b`); ทางเลือก `--team <id>` \| `--participants a,b`, `--effect advisory\|binding` (ค่าตั้งต้น `advisory`), `--evidence <kind:value>` (ซ้ำได้), `--ground <path[:line]>` (ซ้ำได้, Phase 9) | เรกคอร์ดการตัดสินใจใหม่ (`status=proposed`) | สร้าง `<id>.json` ปฏิเสธการเขียนทับ id ที่มีอยู่ `--ground` ต้องเป็น path สัมพัทธ์ใน workspace (ห้าม `..`); `path:12` บันทึกเลขบรรทัด |
 | `discuss` | `--decision-id <id> --participant <agent> --message-ref <msg-id>` `[--round <n>]` | เรกคอร์ดที่อัปเดต | เพิ่ม turn `{ participant, message_ref }` ลงรอบ; `proposed → discussing` |
-| `vote` | `--decision-id <id> --participant <agent>` (`--option <opt>` \| `--abstain`) `[--rationale <text>]` | เรกคอร์ดที่อัปเดต | เพิ่มคะแนน `{ participant, option, abstain }`; `→ voting` ลงซ้ำได้ (อันล่าสุดชนะ) |
-| `resolve` | `--decision-id <id>` | `{ record, resolution }` — เรกคอร์ดที่ปิด/อัปเดต พร้อมสรุปผล | นับคะแนนตามกฎ sangha; ตั้ง `outcome` + `dissent` แล้วปิด (`resolved`), หรือ `abandoned`, หรือเปิดใหม่ (`discussing`) |
+| `vote` | `--decision-id <id> --participant <agent>` (`--option <opt>` \| `--abstain`) `[--rationale <text>] [--kind agent\|human]` | เรกคอร์ดที่อัปเดต | เพิ่มคะแนน `{ participant, option, abstain, kind }`; `→ voting` ลงซ้ำได้ (อันล่าสุดชนะ) `kind` ค่าเริ่มต้น `agent` และบอกว่าเป็นคนหรือ agent ที่ลง |
+| `resolve` | `--decision-id <id>` `[--no-grounds]` | `{ record, resolution }` — เรกคอร์ดที่ปิด/อัปเดต พร้อมสรุปผล | นับคะแนนตามกฎ sangha; ตั้ง `outcome` + `dissent` แล้วปิด (`resolved`), หรือ `abandoned`, หรือเปิดใหม่ (`discussing`) **ปฏิเสธการตัดสินใจที่ไม่มี `grounds`** เว้นแต่ส่ง `--no-grounds` ซึ่งจะบันทึก `grounds_waived: true` |
 | `list` | — | JSON array ของสรุปการตัดสินใจ | ไม่มี — อ่านอย่างเดียว ข้าม (ไม่ตายเพราะ) เรกคอร์ดที่ผิดรูป |
 | `show` | `--decision-id <id>` (หรือ `show <id>`) | เรกคอร์ดการตัดสินใจฉบับเต็ม | ไม่มี — อ่านอย่างเดียว |
 

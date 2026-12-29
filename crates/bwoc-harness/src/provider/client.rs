@@ -513,15 +513,25 @@ impl ProviderClient for OllamaClient {
 
         // Parse SSE: each line starting with "data: " is a JSON chunk.
         // "[DONE]" signals end of stream.
-        let byte_stream = resp.bytes_stream();
-        let stream = byte_stream
+        // `None` marks the end, so a last line with no newline is still read.
+        let mut buffer = super::LineBuffer::default();
+        let byte_stream = resp
+            .bytes_stream()
             .map_err(|e| HarnessError::Provider(format!("Stream error: {e}")))
-            .flat_map(|chunk_result: Result<Bytes, HarnessError>| {
+            .map(Some)
+            .chain(futures_util::stream::once(async { None }));
+        let stream =
+            byte_stream.flat_map(move |chunk_result: Option<Result<Bytes, HarnessError>>| {
+                let complete = match &chunk_result {
+                    Some(Ok(bytes)) => buffer.push(bytes),
+                    Some(Err(_)) => Vec::new(),
+                    None => buffer.finish(),
+                };
                 let lines: Vec<Result<StreamChunk, HarnessError>> = match chunk_result {
-                    Err(e) => vec![Err(e)],
-                    Ok(bytes) => {
-                        let text = String::from_utf8_lossy(&bytes);
-                        text.lines()
+                    Some(Err(e)) => vec![Err(e)],
+                    _ => {
+                        complete
+                            .iter()
                             .filter_map(|line| {
                                 let line = line.trim();
                                 if let Some(data) = line.strip_prefix("data: ") {
@@ -1256,7 +1266,11 @@ mod tests {
 
     /// Serve one HTTP response on a loopback port: the head, then each body
     /// part after `gap`. Returns the `/v1` base URL to point a client at.
-    async fn slow_server(head: &'static str, parts: Vec<String>, gap: Duration) -> String {
+    async fn slow_server<P: AsRef<[u8]> + Send + 'static>(
+        head: &'static str,
+        parts: Vec<P>,
+        gap: Duration,
+    ) -> String {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -1267,13 +1281,55 @@ mod tests {
             let _ = sock.write_all(head.as_bytes()).await;
             for part in parts {
                 tokio::time::sleep(gap).await;
-                if sock.write_all(part.as_bytes()).await.is_err() {
+                if sock.write_all(part.as_ref()).await.is_err() {
                     return;
                 }
             }
             let _ = sock.shutdown().await;
         });
         format!("http://{addr}/v1")
+    }
+
+    const SSE_HEAD: &str =
+        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n";
+
+    async fn stream_text(parts: Vec<Vec<u8>>) -> Result<String, HarnessError> {
+        use futures_util::StreamExt;
+        let base = slow_server(SSE_HEAD, parts, Duration::from_millis(20)).await;
+        let client = OllamaClient::new(base);
+        let mut stream = client.stream(Vec::new(), Vec::new(), "m").await?;
+        let mut text = String::new();
+        while let Some(chunk) = stream.next().await {
+            for c in chunk?.choices {
+                text.push_str(c.delta.content.as_deref().unwrap_or(""));
+            }
+        }
+        Ok(text)
+    }
+
+    /// The network decides where a chunk ends: inside the `data:` prefix, inside
+    /// the JSON, or inside a three-byte Thai character.
+    #[tokio::test]
+    async fn a_line_split_across_network_chunks_is_read_whole() {
+        let line =
+            "data: {\"id\":\"c\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"สติ\"}}]}\n\n";
+        let thai = line.find('ส').unwrap();
+        for cut in [3, 13, thai + 1, line.len() - 2] {
+            let (a, b) = line.as_bytes().split_at(cut);
+            let parts = vec![a.to_vec(), b.to_vec(), b"data: [DONE]\n\n".to_vec()];
+            assert_eq!(stream_text(parts).await.unwrap(), "สติ", "cut at {cut}");
+        }
+    }
+
+    /// The end of the stream: a complete last line without a newline counts, a
+    /// line the connection cut short is an error rather than a silent stop.
+    #[tokio::test]
+    async fn the_last_line_is_read_and_a_cut_one_is_an_error() {
+        let line = r#"data: {"id":"c","choices":[{"index":0,"delta":{"content":"x"}}]}"#;
+        let whole = stream_text(vec![line.into()]).await;
+        assert_eq!(whole.unwrap(), "x");
+        let cut = stream_text(vec![line.as_bytes()[..30].to_vec()]).await;
+        assert!(cut.unwrap_err().to_string().contains("SSE parse error"));
     }
 
     /// A live stream that runs longer than the end-to-end request bound must

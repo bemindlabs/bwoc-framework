@@ -349,6 +349,39 @@ pub fn capability_gate(
     Ok(())
 }
 
+/// May `tool_name` skip the capability gate because nobody is there to approve
+/// it? Only when all of these hold:
+///
+/// - the operator listed the directory as unattended and named the tool;
+/// - nothing from outside has reached the session: its only taint is the output
+///   of its own local tools, never a remote sender or a fetched page;
+/// - it is not a file-writing tool, whose gate protects the control plane;
+/// - the platform is Linux, where the jail also keeps the call from writing the
+///   control plane ([`crate::jail::JailSpec::seal_control_plane`]).
+///
+/// Guardrails, the permission policy and the sandbox still apply.
+pub fn unattended_grant(
+    policy: &Policy,
+    tool_name: &str,
+    trust: &crate::session_trust::SessionTrust,
+) -> bool {
+    cfg!(target_os = "linux")
+        && !trust.outside()
+        && !writes_files(tool_name)
+        && policy
+            .unattended
+            .as_ref()
+            .is_some_and(|tools| tools.iter().any(|t| t == tool_name))
+}
+
+/// The tools whose one effect is writing a path the gate has checked.
+pub(crate) fn writes_files(tool_name: &str) -> bool {
+    matches!(
+        classify_capability(tool_name, "{}"),
+        Capability::WorktreeWrite { .. }
+    )
+}
+
 /// Run the full policy pipeline for one tool call.
 ///
 /// # Arguments

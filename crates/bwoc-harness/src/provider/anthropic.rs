@@ -408,21 +408,20 @@ impl ProviderClient for AnthropicClient {
         let (tx, rx) = tokio::sync::mpsc::channel::<Result<StreamChunk, HarnessError>>(64);
         tokio::spawn(async move {
             let mut bytes = resp.bytes_stream();
-            let mut buf = String::new();
+            let mut buffer = super::LineBuffer::default();
             let mut state = SseState::default();
             while let Some(chunk) = bytes.next().await {
-                match chunk {
+                let lines = match chunk {
                     Err(e) => {
                         let _ = tx
                             .send(Err(HarnessError::Provider(format!("Stream error: {e}"))))
                             .await;
                         return;
                     }
-                    Ok(b) => buf.push_str(&String::from_utf8_lossy(&b)),
-                }
-                // Process every complete SSE line accumulated so far.
-                while let Some(nl) = buf.find('\n') {
-                    let line: String = buf.drain(..=nl).collect();
+                    Ok(b) => buffer.push(&b),
+                };
+                // Process every SSE line this chunk completed.
+                for line in lines {
                     let line = line.trim();
                     let Some(data) = line.strip_prefix("data:") else {
                         continue; // `event:` lines / blanks carry no payload we need

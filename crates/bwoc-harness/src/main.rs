@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use clap::Parser;
 
+use bwoc_harness::deep_memory::{MemorySearch, PersonalMemory};
 use bwoc_harness::{
     agent_loop::{LoopConfig, VettedMode, run_loop},
     error::HarnessResult,
@@ -117,6 +118,12 @@ struct Args {
     #[arg(long, requires = "chat")]
     team_chat: Option<PathBuf>,
 
+    /// Name of the person at the keyboard of a `--team-chat` session. If the
+    /// team opted in, the agent may search their own `personal` memories, and
+    /// they are asked each time before it sees any.
+    #[arg(long = "as", value_name = "NAME", requires = "team_chat")]
+    person: Option<String>,
+
     /// Persist the `--chat` / `--headless` conversation to this file instead of
     /// the default `<workdir>/.bwoc/chat-session.json`. Chat connectors pass one
     /// file per bridged chat so chats never share history. A relative path
@@ -201,8 +208,8 @@ struct Args {
     skill_args: Option<String>,
 
     /// How deep a task tree may go. A worker below the limit may hand work back
-    /// by writing `.bwoc/subtasks.jsonl` in its worktree; the queue runs each
-    /// line as a task of its own, in its own worktree, with the skills, model
+    /// by writing `.bwoc/subtasks.jsonl` in its worktree; the lead runs each
+    /// line as a task of its own (counted by `--max-tasks`), in its own worktree, with the skills, model
     /// and budget that worker was given. `0` (default) keeps a flat tree; a
     /// positive value lets one agent's task become a team's work (Phase 8, 3.24).
     #[arg(long = "lead-depth", default_value_t = 0)]
@@ -438,6 +445,7 @@ async fn run() -> HarnessResult<()> {
         // call surface the error.
         args.workdir.clone()
     });
+    bwoc_harness::workdir_trust::record_values(&workdir);
 
     // ── Interactive chat session (PR1 of the chat TUI) ────────────────────
     // stdout must carry ONLY the JSON-line event stream, so this path runs
@@ -637,7 +645,7 @@ async fn run() -> HarnessResult<()> {
     let mut registry = default_registry();
     register_skills(&mut registry, &args.skill)?;
     if let Some(dm) = &deep_memory {
-        registry.register(bwoc_harness::deep_memory::MemorySearch::new(dm.clone()));
+        registry.register(MemorySearch::new(dm.clone()));
     }
     // ── MCP tool servers (HV2-5) ──────────────────────────────────────────
     for line in register_mcp_servers(&mut registry, &args.mcp, &args.mcp_http).await {
@@ -665,13 +673,10 @@ async fn run() -> HarnessResult<()> {
             bwoc_harness::policy::HarnessPolicy::default()
         })
         .into();
-    if workdir.join(".bwoc").join("harness-policy.toml").is_file()
-        && !bwoc_harness::workdir_trust::is_trusted(&workdir)
-    {
-        let what = "harness-policy.toml can only tighten permissions";
-        eprintln!("{}", bwoc_harness::workdir_trust::notice(what, &workdir));
-        policy = bwoc_harness::workdir_trust::tighten(policy, &Policy::default());
-    }
+    policy = bwoc_harness::workdir_trust::limit(policy, &Policy::default(), &workdir);
+
+    let ctx =
+        ctx.with_sealed_control_plane(apply_unattended(&mut policy, &workdir, args.unrestricted));
 
     // Human-in-the-loop approval console (opt-in). Only meaningful without a TTY
     // (with one, `ask` prompts on stdin as before); attaching it is harmless
@@ -862,10 +867,10 @@ async fn run() -> HarnessResult<()> {
                 let path = bwoc_dir.join("last-run.md");
                 let _ = std::fs::create_dir_all(&bwoc_dir);
                 if std::fs::write(&path, transcript).is_ok() {
-                    dm.mine_as(&path, "run", &args.agent).await;
+                    dm.mine(&path, "run").await;
                 }
             }
-            (Err(_), Some(artifact)) => dm.mine_as(artifact, "run", &args.agent).await,
+            (Err(_), Some(artifact)) => dm.mine(artifact, "run").await,
             (Err(_), None) => {}
         }
     }
@@ -1023,11 +1028,7 @@ async fn run_lead_mode(args: &Args, workdir: &std::path::Path) -> HarnessResult<
                 .iter()
                 .map(|d| d.canonicalize().unwrap_or_else(|_| d.clone()))
                 .collect(),
-            // Children are cut from the same repository into the same base as
-            // the lead's own worktrees; the operator's depth bounds the whole
-            // tree, not one hop.
-            repo_root: Some(workdir.to_path_buf()),
-            worktree_base: Some(workdir.join(".bwoc").join("worktrees")),
+            // Bounds the whole tree, not one hop.
             max_depth: args.lead_depth,
         },
         capacity: args.concurrency,
@@ -1241,6 +1242,25 @@ async fn score_fixture(
     Ok(result)
 }
 
+/// Whose `personal` memories this session may ask to use (Phase 9, 3.27/3.29):
+/// the person `--as` names, if the team opted in. A team that opted in is told
+/// why nobody is asked, rather than left to think it works.
+fn personal_memory_owner(team_chat: Option<&Path>, person: Option<&str>) -> Option<String> {
+    let team = bwoc_core::team::Team::for_chat_log(team_chat?)?;
+    if !team.visibility.allows_personal() {
+        return None;
+    }
+    if person.is_none() {
+        eprintln!(
+            "[bwoc-harness] notice: team `{}` sets personal = \"with-consent\", but this session \
+             does not say who is at the keyboard: `personal` memories stay out of it. \
+             `bwoc chat --team {} --as <your name>` lets the agent ask for yours",
+            team.id, team.id
+        );
+    }
+    person.map(str::to_string)
+}
+
 /// `--skill-run DIR`: one call of a runtime skill, no model turn. This is the
 /// parent half of the same isolated child a turn uses — same jail, same
 /// timeout, same scrubbed environment — so what it prints is what the skill
@@ -1279,11 +1299,16 @@ fn run_one_skill(
             args_json: json,
             workdir: workdir.to_path_buf(),
             confine: true,
+            seal_control_plane: false,
         };
         let program = std::env::current_exe()
             .map_err(|e| HarnessError::Other(format!("locating this binary: {e}")))?;
         let out = bwoc_harness::turn_executor::run_skill_isolated(&program, &inv, &skill)
             .map_err(|e| HarnessError::Other(format!("skill did not run: {e}")))?;
+        // A caller branches on the exit code; a failed skill must not look done.
+        if let Some(why) = bwoc_harness::skill::failure(&out.content) {
+            return Err(HarnessError::Other(why.to_string()));
+        }
         println!("{}", out.content);
         Ok(())
     }
@@ -1737,20 +1762,19 @@ async fn run_chat_mode(
     } else {
         chat_default_policy()
     };
-    if workdir.join(".bwoc").join("harness-policy.toml").is_file()
-        && !bwoc_harness::workdir_trust::is_trusted(workdir)
-    {
-        let what = "harness-policy.toml can only tighten permissions";
-        eprintln!("{}", bwoc_harness::workdir_trust::notice(what, workdir));
-        policy = bwoc_harness::workdir_trust::tighten(policy, &chat_default_policy());
-    }
+    policy = bwoc_harness::workdir_trust::limit(policy, &chat_default_policy(), workdir);
+    let sealed = apply_unattended(&mut policy, workdir, args.unrestricted);
 
     // Tool registry + context, same as run(), including `--mcp` / `--mcp-http`
     // servers. Status goes to stderr: stdout is the chat_proto stream.
     let mut registry = default_registry();
     register_skills(&mut registry, &args.skill)?;
     if let Some(dm) = &deep_memory {
-        registry.register(bwoc_harness::deep_memory::MemorySearch::new(dm.clone()));
+        registry.register(MemorySearch::new(dm.clone()));
+        let owner = personal_memory_owner(args.team_chat.as_deref(), args.person.as_deref());
+        if let Some(owner) = owner.filter(|_| !headless && policy.unattended.is_none()) {
+            registry.register(PersonalMemory::new(dm.clone(), owner));
+        }
     }
     // Chat-only, in-process tools (never marshalled into the turn-executor
     // child). `webfetch` is network egress: `ask` under the default policy.
@@ -1772,7 +1796,8 @@ async fn run_chat_mode(
     } else {
         ToolContext::new(workdir)
     }
-    .with_memory_dir(memory_dir.clone());
+    .with_memory_dir(memory_dir.clone())
+    .with_sealed_control_plane(sealed);
 
     // Context budget from the real window: `--max-context`, else what the
     // provider reports, else a known backend window, else the default.
@@ -1818,10 +1843,38 @@ async fn run_chat_mode(
     // the whole session regardless of how it ended.
     if let Some(dm) = &deep_memory {
         let mode = if headless { "served" } else { "chat" };
-        dm.mine_as(&session_path, mode, &args.agent).await;
+        dm.mine(&session_path, mode).await;
     }
 
     outcome
+}
+
+/// Apply the operator's `~/.bwoc/unattended.toml` to `policy`; `true` when this
+/// directory is on it. `--unrestricted` keeps the prompts: it lifts the sandbox
+/// that running without them depends on.
+fn apply_unattended(policy: &mut Policy, workdir: &Path, unrestricted: bool) -> bool {
+    let tools = match bwoc_core::workdir_trust::unattended_tools(workdir) {
+        Ok(Some(tools)) => tools,
+        Ok(None) => return false,
+        Err(e) => {
+            eprintln!("[bwoc-harness] warning: {e}; approvals are asked for as usual");
+            return false;
+        }
+    };
+    if unrestricted {
+        eprintln!("[bwoc-harness] warning: --unrestricted: approvals are asked for as usual");
+        return false;
+    }
+    eprintln!(
+        "[bwoc-harness] unattended: no approval prompts here; gated tools allowed: {}",
+        if tools.is_empty() {
+            "none".to_string()
+        } else {
+            tools.join(", ")
+        }
+    );
+    policy.unattended = Some(tools);
+    true
 }
 
 /// The fallback permission policy for `--chat` when the workdir has no
@@ -1939,6 +1992,60 @@ mod tests {
         for backend in ["ollama", "openai-compatible", "claude", "anthropic"] {
             assert!(ensure_backend_credentials(backend).is_ok());
         }
+    }
+
+    /// `.bwoc/teams/squad.toml` as `bwoc team create` lays it out, with
+    /// `visibility` added by the operator. Returns the team's chat log.
+    fn squad(root: &Path, visibility: &str) -> PathBuf {
+        let teams = root.join(".bwoc/teams");
+        std::fs::create_dir_all(teams.join("squad")).unwrap();
+        let team = bwoc_core::team::Team::new("squad", vec!["agent-a".into()]);
+        let toml = format!("{}\n{visibility}", team.to_toml().unwrap());
+        std::fs::write(teams.join("squad.toml"), toml).unwrap();
+        teams.join("squad/chat.jsonl")
+    }
+
+    const OPTED_IN: &str = "[visibility]\npersonal = \"with-consent\"\n";
+
+    #[test]
+    fn only_a_named_person_in_a_team_that_opted_in_can_be_asked() {
+        let dir = TempDir::new().unwrap();
+        let opted_in = squad(dir.path(), OPTED_IN);
+        let owner = |chat: Option<&Path>, person| personal_memory_owner(chat, person);
+        assert_eq!(owner(Some(&opted_in), Some("kla")).as_deref(), Some("kla"));
+        assert_eq!(owner(Some(&opted_in), None), None);
+        assert_eq!(owner(None, Some("kla")), None);
+
+        let anyone = format!("{OPTED_IN}lift = \"anyone\"\n");
+        for rule in ["", anyone.as_str()] {
+            let chat = squad(dir.path(), rule);
+            assert_eq!(owner(Some(&chat), Some("kla")), None, "{rule:?}");
+        }
+    }
+
+    /// The backend here returns `personal` memories unless told not to, so only
+    /// the harness keeps them out.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn memory_search_never_recalls_a_personal_memory() {
+        use bwoc_harness::tools::ToolImpl;
+        let dir = TempDir::new().unwrap();
+        let script = dir.path().join("mem.sh");
+        std::fs::write(
+            &script,
+            "case \"$*\" in *'--exclude-scope personal'*) echo ours;; *) echo mine;; esac\n",
+        )
+        .unwrap();
+        let cmd = format!("sh {}", script.display());
+        let dm = bwoc_harness::deep_memory::DeepMemoryCmd::from_cmd(Some(&cmd)).unwrap();
+        let out = MemorySearch::new(dm)
+            .execute(
+                serde_json::json!({"query": "q", "scope": "personal"}),
+                &ToolContext::new(dir.path()),
+            )
+            .await
+            .unwrap();
+        assert_eq!(out.trim(), "ours");
     }
 
     #[test]

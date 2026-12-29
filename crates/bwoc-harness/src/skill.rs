@@ -220,13 +220,24 @@ impl ToolImpl for SkillTool {
     }
 }
 
+const EXITED: &str = "error: skill exited with ";
+const FAILED: &str = "error: skill failed: ";
+
+/// Why the skill failed, when `content` is the text [`run_in_child`] writes for
+/// a failure. The isolated child answers in text only, so a caller that needs
+/// an exit code has to read it back from here.
+pub fn failure(content: &str) -> Option<&str> {
+    let failed = content.starts_with(EXITED) || content.starts_with(FAILED);
+    failed.then(|| content["error: ".len()..].trim_end())
+}
+
 /// Child side: run the skill. The process is already jailed; its cwd is the
 /// per-turn tempdir.
 #[cfg(unix)]
 pub(crate) async fn run_in_child(skill: &SkillExec, args_json: &str, workdir: &Path) -> String {
     match try_run(skill, args_json, workdir).await {
         Ok(out) => out,
-        Err(e) => format!("error: skill failed: {e}"),
+        Err(e) => format!("{FAILED}{e}"),
     }
 }
 
@@ -278,7 +289,7 @@ async fn try_run(skill: &SkillExec, args_json: &str, workdir: &Path) -> std::io:
         return Ok(crate::tools::clamp_tool_output(stdout.into_owned()));
     }
     Ok(crate::tools::clamp_tool_output(format!(
-        "error: skill exited with {}: {}{}",
+        "{EXITED}{}: {}{}",
         out.status,
         stdout,
         String::from_utf8_lossy(&out.stderr)

@@ -82,10 +82,10 @@ There is **no tie-break** — by design, lack of concord is never resolved by a 
 
 | Verb | Inputs | Output | Side effect |
 |---|---|---|---|
-| `propose` | `--decision-id <id>` and (`--template <tid>` \| `--question <q> --options a,b`); optional `--team <id>` \| `--participants a,b`, `--effect advisory\|binding` (default `advisory`), `--evidence <kind:value>` (repeatable) | The new decision record (`status=proposed`) | Creates `<id>.json`. Refuses to clobber an existing id. |
+| `propose` | `--decision-id <id>` and (`--template <tid>` \| `--question <q> --options a,b`); optional `--team <id>` \| `--participants a,b`, `--effect advisory\|binding` (default `advisory`), `--evidence <kind:value>` (repeatable), `--ground <path[:line]>` (repeatable, Phase 9) | The new decision record (`status=proposed`) | Creates `<id>.json`. Refuses to clobber an existing id. A `--ground` must be a relative path inside the workspace (no `..`); `path:12` records a line. |
 | `discuss` | `--decision-id <id> --participant <agent> --message-ref <msg-id>` `[--round <n>]` | The updated record | Appends a turn `{ participant, message_ref }` to a round; `proposed → discussing`. |
-| `vote` | `--decision-id <id> --participant <agent>` (`--option <opt>` \| `--abstain`) `[--rationale <text>]` | The updated record | Appends a vote `{ participant, option, abstain }`; `→ voting`. Re-cast appends (latest wins). |
-| `resolve` | `--decision-id <id>` | `{ record, resolution }` — the closed/updated record plus a resolution summary | Tallies under the sangha rule; sets `outcome` + `dissent` and closes (`resolved`), or `abandoned`, or re-opens (`discussing`). |
+| `vote` | `--decision-id <id> --participant <agent>` (`--option <opt>` \| `--abstain`) `[--rationale <text>] [--kind agent\|human]` | The updated record | Appends a vote `{ participant, option, abstain, kind }`; `→ voting`. Re-cast appends (latest wins). `kind` defaults to `agent` and says whether a person or an agent cast it. |
+| `resolve` | `--decision-id <id>` `[--no-grounds]` | `{ record, resolution }` — the closed/updated record plus a resolution summary | Tallies under the sangha rule; sets `outcome` + `dissent` and closes (`resolved`), or `abandoned`, or re-opens (`discussing`). **Refuses a decision with no `grounds`** unless `--no-grounds` is passed, which records `grounds_waived: true`. |
 | `list` | — | A JSON array of decision summaries | None — read-only. Skips (never dies on) a malformed record. |
 | `show` | `--decision-id <id>` (or `show <id>`) | The full decision record | None — read-only. |
 

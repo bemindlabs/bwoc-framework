@@ -97,7 +97,7 @@ Manifest values **must not** name a specific vendor, model, or backend CLI. A sk
 
 ## Runtime skills
 
-> [!warning] Prototype, opt-in, not the shipped default. `bwoc-harness --skill <dir>` is the only loader; nothing is discovered, and there is no remembered trust decision yet.
+> [!warning] Opt-in. `bwoc-harness --skill <dir>` and `bwoc skill run` are the only loaders: nothing is discovered, and a skill runs only if you trusted its exact content (below).
 
 A skill whose manifest has a `[runtime]` table becomes a callable tool named `skill__<name>`, with the manifest's `description` and the `input` schema as its parameters. The skill stops being prose an agent may read and becomes an operation the runtime exposes.
 
@@ -120,7 +120,7 @@ prose beside them. Edit the script and the entry stops matching; the loader refu
 the line to add. `bwoc skill untrust <name|dir>` removes it. `BWOC_TRUST_SKILL=1` widens trust for one
 process, which is how CI and the eval fixtures run.
 
-`bwoc skill run <name|dir>` makes one call without a model: it loads the skill the same way a turn does and runs the script in the same isolated child, so what it prints is what the skill will do — a script that needs the network or the worktree fails here exactly as it would there. Arguments are the JSON document on stdin, or `--args`.
+`bwoc skill run <name|dir>` makes one call without a model: it loads the skill the same way a turn does and runs the script in the same isolated child, so what it prints is what the skill will do — a script that needs the network or the worktree fails here exactly as it would there. When the skill fails, the command exits non-zero, with the reason on stderr and nothing on stdout. Arguments are the JSON document on stdin, or `--args`.
 
 A skill that names operations in `[contract].exposes` but has no `[runtime]` is a **document** claiming work: `bwoc check` calls it a **violation** (4.0.0). Write the program and declare it, or stop claiming the operations — `bwoc migrate <workspace> --to 4` writes a stub you can replace.
 

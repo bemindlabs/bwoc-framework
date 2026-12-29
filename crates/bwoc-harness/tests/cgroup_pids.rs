@@ -47,6 +47,7 @@ fn inv(tool_name: &str, args_json: &str, workdir: &Path, confine: bool) -> ToolI
         args_json: args_json.to_string(),
         workdir: workdir.to_path_buf(),
         confine,
+        seal_control_plane: false,
     }
 }
 

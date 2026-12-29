@@ -38,6 +38,7 @@ use std::collections::VecDeque;
 
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 
+use crate::deep_memory::PERSONAL_MEMORY_TOOL;
 use crate::error::{HarnessError, HarnessResult};
 use crate::policy::permission::{self, Mode};
 use crate::policy::{Policy, PolicyOutcome, guardrail_check};
@@ -656,6 +657,7 @@ where
                     // turn's reply (#480 review).
                     let turn_start = history.len();
                     let mut edits = crate::undo::Turn::default();
+                    let mut personal_at = None;
                     run_turn(
                         &*provider,
                         &registry,
@@ -674,8 +676,13 @@ where
                         &mut models,
                         &mut session_trust,
                         &mut edits,
+                        &mut personal_at,
                     )
                     .await?;
+                    // Before anything below keeps or shares this turn.
+                    if let Some(at) = personal_at {
+                        forget_personal(&mut history, at);
+                    }
                     // Record what this turn changed on disk, so `/undo` can put
                     // it back. A turn that changed nothing records nothing.
                     if let Err(e) = journal.record(&edits) {
@@ -693,7 +700,9 @@ where
                     // Team chat (HV3-3a): broadcast this agent's reply to the
                     // shared log so teammates see it on their next turn — only a
                     // reply from THIS turn (see `turn_start`).
-                    if let Some(log) = &config.team_chat_log {
+                    if let Some(log) = &config.team_chat_log
+                        && personal_at.is_none()
+                    {
                         if let Some(reply) = last_assistant_text(&history[turn_start..]) {
                             append_team_message(log, &config.agent, &reply);
                         }
@@ -987,6 +996,7 @@ async fn run_turn<R, W>(
     models: &mut ModelChain,
     session_trust: &mut SessionTrust,
     edits: &mut crate::undo::Turn,
+    personal_at: &mut Option<usize>,
 ) -> HarnessResult<()>
 where
     R: AsyncBufReadExt + Unpin,
@@ -1107,13 +1117,26 @@ where
         history.push(message);
         // Fold this step's history into the trust latch before dispatch, exactly
         // where `run_loop` does.
-        let turn_trust = session_trust.observe(history);
+        session_trust.observe(history);
         for call in &tool_calls {
-            let (result, images) = dispatch_call(
+            let personal = call.function.name == PERSONAL_MEMORY_TOOL;
+            // A personal memory is in this turn: any other tool could carry it
+            // to a file, another agent or the network.
+            if personal_at.is_some() && !personal {
+                let msg = format!(
+                    "BLOCKED: `{}` does not run after a personal memory was shared. \
+                     Answer in words.",
+                    call.function.name
+                );
+                emit_tool_result(out, call, false, &msg).await?;
+                history.push(ChatMessage::refused_call(call.id.clone(), msg));
+                continue;
+            }
+            let (result, images, ran) = dispatch_call(
                 registry,
                 ctx,
                 config,
-                turn_trust,
+                *session_trust,
                 call,
                 lines,
                 pending,
@@ -1123,10 +1146,15 @@ where
                 edits,
             )
             .await?;
-            history.push(
+            if personal && ran {
+                personal_at.get_or_insert(history.len());
+            }
+            history.push(if ran {
                 ChatMessage::tool_result(call.id.clone(), call.function.name.clone(), result)
-                    .with_images(images),
-            );
+                    .with_images(images)
+            } else {
+                ChatMessage::refused_call(call.id.clone(), result)
+            });
         }
         // A `Cancel` that arrived while the provider streamed (or during a
         // permission prompt) stops the turn here: every tool_call in this batch
@@ -1156,17 +1184,18 @@ where
 /// capability-gate refusal, go to the operator as a
 /// [`ChatEvent::PermissionRequest`]. A gated call can only run on an explicit
 /// approval — no session mode and no `allow` rule approves it silently. With no
-/// operator (`headless`) the gate denies exactly as in batch.
+/// operator (`headless`, or a directory listed in `~/.bwoc/unattended.toml`) the
+/// gate denies exactly as in batch, except for the tools that list names.
 ///
 /// Returns the tool-result text (a denial reason when blocked — fed back to the
-/// model like `run_loop` does, never a hard error) and any images the tool
-/// produced.
+/// model like `run_loop` does, never a hard error), any images the tool
+/// produced, and whether the call ran at all.
 #[allow(clippy::too_many_arguments)]
 async fn dispatch_call<R, W>(
     registry: &ToolRegistry,
     ctx: &ToolContext,
     config: &ChatConfig,
-    turn_trust: TrustLevel,
+    trust: SessionTrust,
     call: &ToolCall,
     lines: &mut Lines<R>,
     pending: &mut Pending,
@@ -1174,7 +1203,7 @@ async fn dispatch_call<R, W>(
     session_mode: &mut SessionMode,
     interjection: &mut Option<(String, bwoc_core::trust::Principal)>,
     edits: &mut crate::undo::Turn,
-) -> HarnessResult<(String, Vec<ImageBlock>)>
+) -> HarnessResult<(String, Vec<ImageBlock>, bool)>
 where
     R: AsyncBufReadExt + Unpin,
     W: AsyncWriteExt + Unpin,
@@ -1182,10 +1211,18 @@ where
     let name = &call.function.name;
     let args = &call.function.arguments;
     let policy = &config.policy;
+    let turn_trust = trust.turn_trust();
+    // Nobody will answer a prompt: served, or listed by the operator.
+    let unattended = config.headless || policy.unattended.is_some();
 
     // ── Layer 0: Capability gate (Phase 5 t3) ────────────────────────────────
-    let gated = crate::policy::capability_gate(name, args, &ctx.workdir, turn_trust, None).err();
-    if let (Some(reason), true) = (&gated, config.headless) {
+    let gate_trust = if crate::policy::unattended_grant(policy, name, &trust) {
+        TrustLevel::Trusted
+    } else {
+        turn_trust
+    };
+    let gated = crate::policy::capability_gate(name, args, &ctx.workdir, gate_trust, None).err();
+    if let (Some(reason), true) = (&gated, unattended) {
         let msg = PolicyOutcome::CapabilityDenied {
             tool: name.clone(),
             reason: reason.clone(),
@@ -1193,7 +1230,7 @@ where
         .into_tool_result()
         .unwrap_or_else(|| "blocked".to_string());
         emit_tool_result(out, call, false, &msg).await?;
-        return Ok((msg, Vec::new()));
+        return Ok((msg, Vec::new(), false));
     }
 
     // ── Layer 1: Guardrails (non-overridable) ────────────────────────────────
@@ -1204,13 +1241,13 @@ where
             reason = violation.reason,
         );
         emit_tool_result(out, call, false, &msg).await?;
-        return Ok((msg, Vec::new()));
+        return Ok((msg, Vec::new(), false));
     }
 
     // ── Plan mode: refuse mutating tools before the permission gate ──────────
     if let Some(reason) = session_mode.plan_block(name) {
         emit_tool_result(out, call, false, &reason).await?;
-        return Ok((reason, Vec::new()));
+        return Ok((reason, Vec::new(), false));
     }
 
     // ── Layer 2: Permission ──────────────────────────────────────────────────
@@ -1227,15 +1264,44 @@ where
             permission::PermissionDecision::Allow => "DENIED by permission policy".to_string(),
         };
         emit_tool_result(out, call, false, &msg).await?;
-        return Ok((msg, Vec::new()));
+        return Ok((msg, Vec::new(), false));
     }
     // A session mode may auto-approve an `ask` (accept_edits for write/edit,
     // bypass for everything); it never approves a capability-gated call.
     let ask = matches!(mode, Mode::Ask) && !session_mode.auto_allows(name);
-    if gated.is_some() || ask {
-        let detail = match &gated {
-            Some(reason) => format!("untrusted turn, capability gate: {reason} — {args}"),
-            None => args.clone(),
+    // What a personal search found, still unknown to the model. Its owner is
+    // asked every time, whatever the policy or the session mode says.
+    let personal = if name == PERSONAL_MEMORY_TOOL {
+        let found = if unattended {
+            String::new()
+        } else {
+            let out = crate::tools::registry::dispatch_rich(registry, name, args, ctx).await;
+            out.content
+        };
+        if found.trim().is_empty() || found.starts_with("error:") {
+            if found.starts_with("error:") {
+                eprintln!("[bwoc-harness] warning: {PERSONAL_MEMORY_TOOL}: {found}");
+            }
+            emit_tool_result(out, call, false, NOTHING_SHARED).await?;
+            return Ok((NOTHING_SHARED.to_string(), Vec::new(), false));
+        }
+        Some(found)
+    } else {
+        None
+    };
+    if gated.is_some() || ask || personal.is_some() {
+        let detail = match (&personal, &gated) {
+            (Some(found), _) => format!(
+                "use these personal memories of yours for this one answer?\n\
+                 They go to the model ({}). They and the answer are then forgotten: not saved \
+                 in this session, not posted to the team chat, not added to memory.\n\
+                 Search: {args}\n\n{found}",
+                config.backend
+            ),
+            (None, Some(reason)) => {
+                format!("untrusted turn, capability gate: {reason} — {args}")
+            }
+            (None, None) => args.clone(),
         };
         emit(
             out,
@@ -1249,23 +1315,36 @@ where
         match read_permission(lines, pending, &call.id, session_mode).await? {
             PermissionOutcome::Allow => {}
             PermissionOutcome::Deny => {
-                let msg = format!("DENIED by operator: `{name}` was declined");
+                let msg = if personal.is_some() {
+                    NOTHING_SHARED.to_string()
+                } else {
+                    format!("DENIED by operator: `{name}` was declined")
+                };
                 emit_tool_result(out, call, false, &msg).await?;
-                return Ok((msg, Vec::new()));
+                return Ok((msg, Vec::new(), false));
             }
             PermissionOutcome::DenyWithUserText { text, principal } => {
                 // The operator typed a message instead of answering: deny the
                 // tool (fail-safe) AND hand the text back so the loop replays it
                 // as the next user turn — never a silent drop.
                 *interjection = Some((text, principal));
-                let msg = format!(
-                    "DENIED by operator: `{name}` was declined (operator sent a message \
-                     instead — handling it as the next turn)"
-                );
+                let msg = if personal.is_some() {
+                    NOTHING_SHARED.to_string()
+                } else {
+                    format!(
+                        "DENIED by operator: `{name}` was declined (operator sent a message \
+                         instead — handling it as the next turn)"
+                    )
+                };
                 emit_tool_result(out, call, false, &msg).await?;
-                return Ok((msg, Vec::new()));
+                return Ok((msg, Vec::new(), false));
             }
         }
+    }
+
+    if let Some(found) = personal {
+        emit_tool_result(out, call, true, "(shared for this answer)").await?;
+        return Ok((found, Vec::new(), true));
     }
 
     // What the file looked like before the call, so the frontend can be shown
@@ -1294,7 +1373,7 @@ where
         let result = crate::tools::registry::dispatch_rich(registry, name, args, ctx).await;
         let ok = !result.content.starts_with("error:");
         emit_tool_result(out, call, ok, &result.content).await?;
-        return Ok((result.content, result.images));
+        return Ok((result.content, result.images, true));
     }
     let os_sandbox = crate::sandbox::make_os_sandbox(&ctx.workdir);
     let result = crate::turn_executor::execute_proceeded(
@@ -1317,7 +1396,37 @@ where
     if ok && let (Some(path), Some(before_text)) = (&diff_target, &before_text) {
         record_edit(edits, path, before_text, ctx);
     }
-    Ok((result.content, result.images))
+    Ok((result.content, result.images, !result.denied))
+}
+
+/// What the model is told when a personal search gives it nothing. The same
+/// words whether nothing was found, the owner declined or nobody could be asked,
+/// so that a refusal does not say there was something to refuse.
+const NOTHING_SHARED: &str = "No personal memory was shared. Answer without it.";
+
+/// What stays in the conversation in place of an answer that used one.
+const PERSONAL_FORGOTTEN: &str = "[This answer used a personal memory that its owner shared for \
+                                  that answer only. Neither was kept.]";
+
+/// Take a personal memory, and everything the model said after reading it, out
+/// of `history`. `at` is the first tool result that holds one.
+///
+/// Consent is for one answer (Phase 9, 3.27). `history` is what gets saved,
+/// resumed, compacted and mined as the team's memory, so nothing of that answer
+/// may stay in it.
+fn forget_personal(history: &mut Vec<ChatMessage>, at: usize) {
+    let results = history[at..]
+        .iter()
+        .take_while(|m| m.role == Role::Tool)
+        .count();
+    for m in &mut history[at..at + results] {
+        m.content = Some(PERSONAL_FORGOTTEN.to_string());
+    }
+    history.truncate(at + results);
+    history.push(ChatMessage::assistant(
+        Some(PERSONAL_FORGOTTEN.to_string()),
+        None,
+    ));
 }
 
 /// The outcome of a blocking permission read.
@@ -1517,6 +1626,12 @@ fn describe(
                     format!("{:?}", policy.default_mode).to_lowercase(),
                 ),
             ];
+            if policy.accepted.is_some() {
+                rows.push((
+                    "policy file".to_string(),
+                    "changed since it was trusted — it can only tighten".to_string(),
+                ));
+            }
             if config.headless {
                 rows.push((
                     "headless".to_string(),
@@ -1760,6 +1875,8 @@ mod tests {
         responses: Mutex<Vec<Result<ChatCompletion, HarnessError>>>,
         /// The model named on each `stream` call, in order.
         models: Mutex<Vec<String>>,
+        /// The conversation sent on each `stream` call, as JSON.
+        seen: Mutex<Vec<String>>,
         /// When set, every stream leads with a fallback carrier naming it.
         served_by: Option<String>,
     }
@@ -1773,6 +1890,7 @@ mod tests {
             Self {
                 responses: Mutex::new(responses),
                 models: Mutex::new(Vec::new()),
+                seen: Mutex::new(Vec::new()),
                 served_by: None,
             }
         }
@@ -1795,13 +1913,17 @@ mod tests {
 
         async fn stream(
             &self,
-            _messages: Vec<ChatMessage>,
+            messages: Vec<ChatMessage>,
             _tools: Vec<Tool>,
             model: &str,
         ) -> Result<
             Pin<Box<dyn Stream<Item = Result<StreamChunk, HarnessError>> + Send>>,
             HarnessError,
         > {
+            self.seen
+                .lock()
+                .unwrap()
+                .push(serde_json::to_string(&messages).unwrap());
             self.models.lock().unwrap().push(model.to_string());
             // Convert the next queued completion into a single stream chunk so
             // the streaming driver sees the same turn the non-streaming path did.
@@ -2876,6 +2998,289 @@ mod tests {
             "bypass must not auto-approve a gated call: {events:?}"
         );
         assert!(!tmp.path().join("pwned").exists());
+    }
+
+    /// What a chat with `memory_personal` left behind.
+    #[cfg(unix)]
+    struct Personal {
+        events: Vec<ChatEvent>,
+        /// What the model was sent on each call.
+        seen: Vec<String>,
+        /// The saved session, which is also what is mined as team memory.
+        saved: String,
+        team: String,
+        /// Whether the store was searched at all.
+        searched: bool,
+        wrote_file: bool,
+    }
+
+    /// Run `stdin` against `replies` with a store that holds one memory of kla's.
+    #[cfg(unix)]
+    async fn personal_chat(cfg: ChatConfig, replies: Vec<ChatCompletion>, stdin: &str) -> Personal {
+        let tmp = TempDir::new().unwrap();
+        let at = |name: &str| tmp.path().join(name);
+        std::fs::write(
+            at("mem.sh"),
+            format!(
+                "touch '{}'\ncase \"$*\" in *'nothing'*) ;; \
+                 'search '*' --by kla --scope personal') echo KLA-SECRET;; *) exit 2;; esac\n",
+                at("searched").display()
+            ),
+        )
+        .unwrap();
+        let dm = crate::deep_memory::DeepMemoryCmd::from_cmd(Some(&format!(
+            "sh {}",
+            at("mem.sh").display()
+        )))
+        .unwrap();
+        let mut registry = crate::tools::registry::default_registry();
+        registry.register(crate::deep_memory::PersonalMemory::new(dm, "kla".into()));
+        let provider = Arc::new(MockProvider::new(replies));
+        let cfg = ChatConfig {
+            team_chat_log: Some(at("team.jsonl")),
+            session_path: Some(at("session.json")),
+            ..cfg
+        };
+        let mut out: Vec<u8> = Vec::new();
+        drive(
+            provider.clone(),
+            Arc::new(registry),
+            ToolContext::new(tmp.path()),
+            cfg,
+            BufReader::new(stdin.as_bytes()).lines(),
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let read = |name: &str| std::fs::read_to_string(at(name)).unwrap_or_default();
+        Personal {
+            events: String::from_utf8(out)
+                .unwrap()
+                .lines()
+                .map(|l| serde_json::from_str(l).unwrap())
+                .collect(),
+            seen: provider.seen.lock().unwrap().clone(),
+            saved: read("session.json"),
+            team: read("team.jsonl"),
+            searched: at("searched").exists(),
+            wrote_file: at("x.txt").exists(),
+        }
+    }
+
+    /// The backend answers anything but the exact call with a `personal` memory.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn memory_search_answers_in_chat_and_leaves_personal_memories_out() {
+        let tmp = TempDir::new().unwrap();
+        let script = tmp.path().join("mem.sh");
+        std::fs::write(
+            &script,
+            "case \"$*\" in 'search tls --exclude-scope personal') echo WE-CHOSE-RUSTLS;; \
+             *) echo KLA-SECRET;; esac\n",
+        )
+        .unwrap();
+        let cmd = format!("sh {}", script.display());
+        let dm = crate::deep_memory::DeepMemoryCmd::from_cmd(Some(&cmd)).unwrap();
+        let mut registry = crate::tools::registry::default_registry();
+        registry.register(crate::deep_memory::MemorySearch::new(dm));
+        let provider = Arc::new(MockProvider::new(vec![
+            tool_call_response("memory_search", r#"{"query":"tls","scope":"personal"}"#),
+            final_response("rustls"),
+        ]));
+        let stdin = concat!(
+            "{\"type\":\"user\",\"text\":\"go\",\"principal\":{\"kind\":\"local_operator\"}}\n",
+            "{\"type\":\"quit\"}\n",
+        );
+        let mut out: Vec<u8> = Vec::new();
+        drive(
+            provider.clone(),
+            Arc::new(registry),
+            ToolContext::new(tmp.path()),
+            config(allow_all()),
+            BufReader::new(stdin.as_bytes()).lines(),
+            &mut out,
+        )
+        .await
+        .unwrap();
+
+        let events = String::from_utf8(out).unwrap();
+        assert!(events.contains(r#""ok":true"#), "{events}");
+        let seen = format!("{:?}", provider.seen.lock().unwrap());
+        assert!(seen.contains("WE-CHOSE-RUSTLS"), "{seen}");
+        assert!(!seen.contains("KLA-SECRET"), "{seen}");
+    }
+
+    #[cfg(unix)]
+    fn asked(p: &Personal) -> Vec<&str> {
+        p.events
+            .iter()
+            .filter_map(|e| match e {
+                ChatEvent::PermissionRequest { detail, .. } => Some(detail.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[cfg(unix)]
+    const ASK: &str = r#"{"query":"birthday"}"#;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_personal_memory_is_used_for_one_answer_and_then_gone() {
+        let replies = vec![
+            tool_call_response("memory_personal", ASK),
+            tool_call_response("write_file", r#"{"path":"x.txt","content":"KLA-SECRET"}"#),
+            final_response("first: KLA-SECRET"),
+            final_response("second answer"),
+        ];
+        // `bypass` and an allow-all policy: neither may answer for the owner.
+        let stdin = concat!(
+            "{\"type\":\"set_mode\",\"mode\":\"bypass\"}\n",
+            "{\"type\":\"user\",\"text\":\"go\",\"principal\":{\"kind\":\"local_operator\"}}\n",
+            "{\"type\":\"permission\",\"id\":\"call-1\",\"allow\":true}\n",
+            "{\"type\":\"user\",\"text\":\"next\"}\n",
+            "{\"type\":\"quit\"}\n"
+        );
+        let p = personal_chat(config(allow_all()), replies, stdin).await;
+
+        // The owner saw it before the model did, and the model got it.
+        assert!(asked(&p)[0].contains("KLA-SECRET"), "{:?}", p.events);
+        assert!(!p.seen[0].contains("KLA-SECRET"));
+        assert!(p.seen[1].contains("KLA-SECRET"));
+        assert!(
+            p.events
+                .iter()
+                .any(|e| matches!(e, ChatEvent::Message { text } if text == "first: KLA-SECRET"))
+        );
+        // No other tool ran with it, and no prompt offered to let one.
+        assert!(!p.wrote_file);
+        assert_eq!(asked(&p).len(), 1);
+        // Nothing that outlives the answer holds it.
+        assert!(!p.seen[3].contains("KLA-SECRET"), "{}", p.seen[3]);
+        for kept in [&p.saved, &p.team] {
+            assert!(!kept.contains("KLA-SECRET"), "{kept}");
+            assert!(kept.contains("second answer"), "{kept}");
+        }
+        assert!(p.saved.contains("its owner shared"), "{}", p.saved);
+        assert!(!p.team.contains("its owner shared"), "{}", p.team);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_personal_memory_is_not_shared_without_a_yes() {
+        let user =
+            "{\"type\":\"user\",\"text\":\"go\",\"principal\":{\"kind\":\"local_operator\"}}\n";
+        let run = |cfg: ChatConfig, args: &'static str, answer: &'static str| async move {
+            let replies = vec![
+                tool_call_response("memory_personal", args),
+                final_response("answer"),
+                final_response("answer"),
+            ];
+            let p = personal_chat(cfg, replies, &format!("{user}{answer}")).await;
+            let everything = format!("{:?}{}{}", p.seen, p.saved, p.team);
+            assert!(!everything.contains("KLA-SECRET"), "{everything}");
+            assert!(p.saved.contains(NOTHING_SHARED), "{}", p.saved);
+            p
+        };
+        let cfg = || config(allow_all());
+
+        let no = "{\"type\":\"permission\",\"id\":\"call-1\",\"allow\":false}\n";
+        assert_eq!(asked(&run(cfg(), ASK, no).await).len(), 1);
+        let typed = "{\"type\":\"user\",\"text\":\"wait\"}\n";
+        assert_eq!(asked(&run(cfg(), ASK, typed).await).len(), 1);
+        // The end of input is not a yes.
+        assert_eq!(asked(&run(cfg(), ASK, "").await).len(), 1);
+
+        // Nothing found, or no arguments: there is nothing to ask about.
+        for args in [r#"{"query":"nothing"}"#, "{}"] {
+            assert!(asked(&run(cfg(), args, "").await).is_empty());
+        }
+
+        // Nobody to ask: the store is not even searched.
+        let served = ChatConfig {
+            headless: true,
+            ..cfg()
+        };
+        let mut listed = cfg();
+        listed.policy.unattended = Some(vec!["memory_personal".into()]);
+        for unattended in [served, listed] {
+            let p = run(unattended, ASK, "").await;
+            assert!(asked(&p).is_empty());
+            assert!(!p.searched);
+        }
+
+        // The operator can switch the tool off for good.
+        let mut denied = cfg();
+        denied
+            .policy
+            .tools
+            .insert("memory_personal".into(), Mode::Deny);
+        let replies = vec![
+            tool_call_response("memory_personal", ASK),
+            final_response("answer"),
+        ];
+        let p = personal_chat(denied, replies, user).await;
+        assert!(!p.searched && asked(&p).is_empty());
+    }
+
+    /// A session in an unattended directory: read a file, then try to run a
+    /// command. `principal` is who sent the message.
+    #[cfg(target_os = "linux")]
+    async fn unattended(
+        policy: Policy,
+        listed: &[&str],
+        principal: &str,
+    ) -> (Vec<ChatEvent>, bool) {
+        let tmp = TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("a.txt"), "text").unwrap();
+        let provider = Arc::new(MockProvider::new(vec![
+            tool_call_response("read_file", r#"{"path":"a.txt"}"#),
+            tool_call_response("run_command", r#"{"command":"touch ran"}"#),
+            final_response("ok"),
+        ]));
+        let policy = Policy {
+            unattended: Some(listed.iter().map(|t| t.to_string()).collect()),
+            ..policy
+        };
+        let stdin = format!(
+            "{{\"type\":\"user\",\"text\":\"go\",\"principal\":{{\"kind\":\"{principal}\"}}}}\n\
+             {{\"type\":\"quit\"}}\n"
+        );
+        let events = drive_events(provider, config(policy), &stdin, tmp.path()).await;
+        assert!(
+            !events
+                .iter()
+                .any(|e| matches!(e, ChatEvent::PermissionRequest { .. })),
+            "an unattended session must never prompt: {events:?}"
+        );
+        (events, tmp.path().join("ran").exists())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn an_unattended_session_runs_what_the_operator_listed_and_never_prompts() {
+        let (events, ran) = unattended(allow_all(), &["run_command"], "local_operator").await;
+        assert!(ran, "{events:?}");
+        let (_, ran) = unattended(allow_all(), &[], "local_operator").await;
+        assert!(!ran, "a gated tool that is not listed is refused");
+        let (_, ran) = unattended(allow_all(), &["run_command"], "unknown").await;
+        assert!(!ran, "a sender who is not the operator closes the gate");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn an_unattended_ask_is_a_denial() {
+        let mut policy = allow_all();
+        policy.tools.insert("run_command".into(), Mode::Ask);
+        let (events, ran) = unattended(policy, &["run_command"], "local_operator").await;
+        assert!(!ran);
+        assert!(
+            events.iter().any(|e| matches!(
+                e,
+                ChatEvent::ToolResult { ok: false, output, .. } if output.contains("unattended")
+            )),
+            "{events:?}"
+        );
     }
 
     #[tokio::test]

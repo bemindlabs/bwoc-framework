@@ -208,6 +208,9 @@ pub async fn compact_context_with_usage(
     let folded_untrusted = history[1..split]
         .iter()
         .any(|m| crate::session_trust::taints_turn(m.principal()));
+    let folded_outside = history[1..split]
+        .iter()
+        .any(crate::session_trust::from_outside);
 
     let messages = vec![
         ChatMessage::system(SUMMARIZE_SYSTEM),
@@ -249,6 +252,7 @@ pub async fn compact_context_with_usage(
                     "[Summary of {removed} earlier messages — the conversation continues below]\n{trimmed}"
                 ),
                 folded_untrusted,
+                folded_outside,
             ),
             Compaction::Summarized { removed },
             trimmed,
@@ -569,16 +573,23 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn engine_mines_folded_content_when_tier2_configured() {
-        // Workdir with a manifest whose deepMemoryCmd is `true` (exit 0, no
-        // output) — asserts the synergy path writes the artifact and doesn't
-        // disturb the outcome.
+        // Workdir with a manifest whose deepMemoryCmd logs its arguments —
+        // asserts the synergy path writes the artifact, mines it as the
+        // manifest's agent and doesn't disturb the outcome.
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join("config.manifest.json"),
             r#"{"name":"t","agentId":"agent-t","agentRole":"r","primaryModel":"m",
                 "memoryPath":"memories/","lintCmd":"true","formatCmd":"true",
-                "testCmd":"true","buildCmd":"true","deepMemoryCmd":"true",
-                "version":"1"}"#,
+                "testCmd":"true","buildCmd":"true","deepMemoryCmd":"sh DIR/mem.sh",
+                "version":"1"}"#
+                .replace("DIR", &dir.path().display().to_string()),
+        )
+        .unwrap();
+        let log = dir.path().join("mined");
+        std::fs::write(
+            dir.path().join("mem.sh"),
+            format!("echo \"$*\" >> '{}'\n", log.display()),
         )
         .unwrap();
         std::fs::write(dir.path().join(".test-trusted"), "").unwrap();
@@ -590,6 +601,8 @@ mod tests {
         assert!(artifact.is_file(), "folded content must be persisted");
         let body = std::fs::read_to_string(artifact).unwrap();
         assert!(body.contains("THE SUMMARY"));
+        let mined = std::fs::read_to_string(log).unwrap();
+        assert!(mined.contains("--speaker agent-t --scope team"), "{mined}");
     }
 
     /// GATE t3 — defense in depth survives compaction (C1 + message-level taint).
@@ -605,6 +618,30 @@ mod tests {
     ///    turn Untrusted regardless of any scan.
     /// Either alone refuses the effectful tool; this asserts both. It PASSES —
     /// that is the point.
+    #[tokio::test]
+    async fn folding_only_local_tool_output_is_not_outside() {
+        let mut h = vec![ChatMessage::system("sys prompt")];
+        for i in 0..10 {
+            h.push(ChatMessage::operator(format!("go {i} {}", "x".repeat(120))));
+            h.push(ChatMessage::tool_result("c1", "read_file", "x".repeat(120)));
+            h.push(ChatMessage::assistant(Some("done".into()), None));
+        }
+        let mock = EngineMock::summarizing("a tidy summary");
+        let wd = tempfile::tempdir().unwrap();
+        compact_context(&mock, "m", 60, &mut h, wd.path()).await;
+        assert!(
+            matches!(
+                h[1].principal(),
+                bwoc_core::trust::Principal::Summary {
+                    tainted: true,
+                    outside: false
+                }
+            ),
+            "{:?}",
+            h[1].principal()
+        );
+    }
+
     #[tokio::test]
     async fn gate_survives_compaction_no_effectful_reopen() {
         use crate::policy::{Mode, Policy, PolicyOutcome, run_pipeline};
@@ -664,7 +701,10 @@ mod tests {
         assert!(
             matches!(
                 h[1].principal(),
-                bwoc_core::trust::Principal::Summary { tainted: true }
+                bwoc_core::trust::Principal::Summary {
+                    tainted: true,
+                    outside: true
+                }
             ),
             "the folded note must be a tainted Summary; got {:?}",
             h[1].principal()

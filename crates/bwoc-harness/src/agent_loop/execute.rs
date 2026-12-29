@@ -8,9 +8,10 @@
 //! stays focused on orchestration.
 
 use crate::error::HarnessResult;
-use crate::policy::{PolicyOutcome, run_pipeline};
+use crate::policy::{PolicyOutcome, run_pipeline, unattended_grant};
 use crate::provider::{ChatMessage, ProviderClient, ToolCall};
 use crate::sandbox::make_os_sandbox;
+use crate::session_trust::SessionTrust;
 use crate::skill::FileAccess;
 use crate::tools::{ToolContext, ToolRegistry};
 use crate::turn_executor::execute_proceeded;
@@ -34,8 +35,9 @@ pub(super) async fn execute_tool_calls(
     registry: &ToolRegistry,
     ctx: &ToolContext,
     config: &LoopConfig,
-    turn_trust: TrustLevel,
+    trust: SessionTrust,
 ) -> Vec<ToolCallResult> {
+    let turn_trust = trust.turn_trust();
     let os_sandbox = make_os_sandbox(&ctx.workdir);
 
     // ── Phase 0/1: Capability gate → Guardrails → Permission, SEQUENTIALLY ──
@@ -66,7 +68,7 @@ pub(super) async fn execute_tool_calls(
             && registry
                 .get(&name)
                 .is_some_and(|t| t.skill_exec().is_some_and(|s| s.files == FileAccess::None));
-        let gate_trust = if harmless {
+        let gate_trust = if harmless || unattended_grant(&policy, &name, &trust) {
             TrustLevel::Trusted
         } else {
             turn_trust
@@ -353,9 +355,47 @@ mod skill_gate_tests {
             },
         }];
         let ctx = ToolContext::new(d.path());
-        execute_tool_calls(&calls, &registry, &ctx, &config, TrustLevel::Untrusted)
+        execute_tool_calls(
+            &calls,
+            &registry,
+            &ctx,
+            &config,
+            SessionTrust::from_latched(true, true),
+        )
+        .await
+        .remove(0)
+    }
+
+    /// `run_command` on a turn with the given taint, in a directory whose
+    /// unattended list is `listed`. The permission policy allows everything.
+    async fn command(listed: Option<&[&str]>, outside: bool) -> ToolCallResult {
+        let d = tempfile::tempdir().unwrap();
+        let mut config = LoopConfig::default();
+        config.policy.default_mode = crate::policy::Mode::Allow;
+        config.policy.unattended = listed.map(|l| l.iter().map(|t| t.to_string()).collect());
+        let calls = [ToolCall {
+            id: "1".into(),
+            kind: "function".into(),
+            function: FunctionCall {
+                name: "run_command".into(),
+                arguments: r#"{"command":"true"}"#.into(),
+            },
+        }];
+        let registry = crate::tools::registry::default_registry();
+        let trust = SessionTrust::from_latched(true, outside);
+        let ctx = ToolContext::new(d.path());
+        execute_tool_calls(&calls, &registry, &ctx, &config, trust)
             .await
             .remove(0)
+    }
+
+    #[tokio::test]
+    async fn an_unattended_list_opens_the_gate_for_the_tools_it_names_only() {
+        assert!(!command(Some(&["run_command"]), false).await.denied);
+        assert!(command(None, false).await.capability_denied);
+        assert!(command(Some(&["git"]), false).await.capability_denied);
+        let remote = command(Some(&["run_command"]), true).await;
+        assert!(remote.capability_denied, "content from outside closes it");
     }
 
     #[tokio::test]

@@ -11,7 +11,8 @@
 //! ```text
 //! parent (LLM loop, keys, trust latch)
 //!   │  policy Proceed ──► marshallable?
-//!   │                       │ yes                       │ no (MCP/dynamic/cred)
+//!   │                       │ yes                       │ no (MCP/dynamic/cred,
+//!   │                       │                           │     except memory_search)
 //!   │  socketpair + token   ▼                           ▼
 //!   └─ re-exec self ──► child (one tool, then _exit)    FAIL CLOSED (deny+surface)
 //!        pre_exec: dup2→fd3, close others, setrlimit (CPU/AS/DATA/NOFILE/FSIZE
@@ -625,7 +626,7 @@ pub struct ExecOutcome {
 ///
 /// On **unix production builds**: marshallable tools run in an isolated
 /// re-exec'd child; un-marshallable (dynamic/MCP/credential) tools are denied
-/// fail-closed (C5) — never run in-process.
+/// fail-closed (C5) — never run in-process, except `memory_search`.
 ///
 /// Under **`cfg(test)`** (this crate's own unit tests) the marshallable tool
 /// runs in-process: a unit-test binary's `current_exe()` is the libtest harness,
@@ -644,12 +645,27 @@ pub async fn execute_proceeded(
     os_sandbox: &dyn OsSandbox,
     turn_trust: TrustLevel,
 ) -> ExecOutcome {
-    // C5 applies in every unix build: an un-marshallable tool is denied
-    // fail-closed and never reaches in-process execution.
     #[cfg(unix)]
     let skill = registry
         .get(tool_name)
         .and_then(|t| t.skill_exec().cloned());
+    // The one exception to C5. This tool runs the operator's `deepMemoryCmd`,
+    // which needs its store and often the network (embeddings), and the child
+    // reaches neither. The parent already runs that program at session start and
+    // end, with a scrubbed environment and the same trust check.
+    #[cfg(unix)]
+    if skill.is_none() && tool_name == crate::deep_memory::MEMORY_SEARCH_TOOL {
+        let out = dispatch_rich(registry, tool_name, args_json, ctx).await;
+        return ExecOutcome {
+            content: out.content,
+            images: out.images,
+            denied: false,
+            capability_denied: false,
+        };
+    }
+
+    // C5 applies in every unix build: an un-marshallable tool is denied
+    // fail-closed and never reaches in-process execution.
     #[cfg(unix)]
     if skill.is_none() && !is_marshallable_tool(tool_name) {
         eprintln!(
@@ -678,6 +694,9 @@ pub async fn execute_proceeded(
             args_json: args_json.to_string(),
             workdir: ctx.workdir.clone(),
             confine: ctx.confine,
+            // The file-writing tools were checked against the control plane by
+            // the gate, and must still be able to create a top-level file.
+            seal_control_plane: ctx.seal_control_plane && !crate::policy::writes_files(tool_name),
         };
         let out = execute_via_isolated_process(inv, skill).await;
         ExecOutcome {
@@ -755,6 +774,8 @@ pub struct ToolInvocation {
     pub args_json: String,
     pub workdir: PathBuf,
     pub confine: bool,
+    /// See [`ToolContext::seal_control_plane`].
+    pub seal_control_plane: bool,
 }
 
 /// What the parent observed about one isolated execution. The diagnostic fields
@@ -852,6 +873,7 @@ pub fn run_isolated_selftest(program: &Path, workdir: &Path) -> std::io::Result<
         args_json: "{}".to_string(),
         workdir: workdir.to_path_buf(),
         confine: true,
+        seal_control_plane: false,
     };
     roundtrip(program, &inv, None, true, ForgeMode::Valid)
 }
@@ -911,7 +933,10 @@ fn roundtrip(
         Some(s) if s.files == FileAccess::None => &tmp_path,
         _ => &inv.workdir,
     };
-    let jail_spec = JailSpec::executor(workdir, &tmp_path, program);
+    let mut jail_spec = JailSpec::executor(workdir, &tmp_path, program);
+    if inv.seal_control_plane && workdir == &inv.workdir {
+        jail_spec = jail_spec.seal_control_plane(workdir);
+    }
 
     // Prepare the platform jail. Linux: a Landlock ruleset built in the PARENT
     // (only the restrict syscall runs post-fork — async-signal-safe). macOS: a
@@ -963,6 +988,13 @@ fn roundtrip(
     if skill.is_some() && jail_status == JailStatus::Unavailable {
         return Err(std::io::Error::other(
             "this system cannot jail the process, so the skill was not run",
+        ));
+    }
+
+    // The seal exists only in the jail: no jail, no unattended command.
+    if inv.seal_control_plane && jail_status == JailStatus::Unavailable {
+        return Err(std::io::Error::other(
+            "this system cannot jail the process, so nothing runs unattended",
         ));
     }
 

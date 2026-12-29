@@ -8,10 +8,97 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
-- Memory keeps its speaker (Phase 9, 3.27): `bwoc memory mine` passes `--speaker`/`--scope` (`team` | `participant` | `personal`) to the configured `deepMemoryCmd`, the bundled `bwoc-deep-memory` stores both columns (migrating an older store in place) and filters on them with `bwoc memory search --by … --scope …`, and a harness run mines as its agent with `team` scope. A backend that does not understand the flags ignores them.
+- **A team can state its visibility rule** (Phase 9, 3.29). A team's file, `.bwoc/teams/<id>.toml`, may carry a `[visibility]` table: `see`, `personal` and `lift`. Without it the defaults are own + shared, and `personal` never. `see` is recorded and not read yet.
+- **An agent can ask to use your `personal` memories** (Phase 9, 3.27). In a team that sets `personal = "with-consent"`, `bwoc chat <agent> --team <id> --as <your name>` gives the agent a `memory_personal` tool that searches your own `personal` memories. You see what it found and answer each time; no permission mode or policy answers for you. A yes covers one answer. No other tool runs in that turn, and the memory and the answer are then forgotten: not saved with the session, not posted to the team chat, not mined. Without `--as`, or with nobody at the keyboard, they stay out as before.
+- `bwoc-deep-memory search --exclude-scope <scope>` drops one scope from the answer. A chat session's `memory_search` always passes `--exclude-scope personal`, and asks a backend that rejects the flag again without it.
+
 ### Fixed
 
+- **`memory_search` works on Linux and macOS.** The isolated turn executor refused the tool, in chat and in `bwoc run`, so an agent could not search its past memories during a session. The harness now runs the agent's `deepMemoryCmd` for it outside the executor, as it already does at session start and end. Approval works as before.
+- **`bwoc memory search … --tier 2` finds an agent's memories from the workspace root.** With a relative store path, which is the default, `bwoc run` and a piped chat save in the agent's directory, but the search read only the store of the directory it was run in. It now searches the store in the agent's directory, the workspace and the current directory, and says on stderr which one an answer came from. Each store gives its own list. A `deepMemoryCmd` that runs a script of the agent's directory (`sh ./mem.sh`) now runs in that directory. `personal` memories stay out as before.
+- **A session's memories carry the agent's own name.** Since 4.1.0, chats and `bwoc run` were saved to deep memory as `agent-lead`, and what compaction saves had no name, so a `bwoc memory search … --tier 2 --by <agent>` missed them. The speaker is now the `agentId` in the manifest. Memories already saved keep the old name: a store can hold several agents' memories, and nothing in a row says whose it was. A search without `--by` still finds them.
+
+### Security
+
+- `deepMemoryCmd` is checked before every run, not only when the session starts. If the command, or a file of the directory that it runs, changes during a session, it is not run again until you accept it with `bwoc workspace trust`.
+
+## [v2026.12.26-4] — 2026-12-26 — 4.3.2
+
+**A trusted directory cannot widen its own permissions** — an edited `harness-policy.toml` can only tighten until you accept it with `bwoc workspace trust`. It also repairs `/settings endpoint`, which 4.3.1 broke in trusted directories.
+
+### Security
+
+- **A trusted directory cannot widen its own permissions.** Its `.bwoc/harness-policy.toml` counts in full, and a command an agent ran there could edit it for the next session. The harness now records the policy with the directory's other values, setting by setting. After a change, the stricter of the recorded and the new policy decides each call, and the session says which settings changed. Taking a permission away works at once; adding one waits for `bwoc workspace trust`. A record written by 4.3.1 gains the policy in the first session after upgrading, so look at the file once.
+
+### Fixed
+
+- **`/settings endpoint <url>` works again in a trusted directory.** In 4.3.1 an address on another machine was saved but not used, so the session restarted against the wrong server and could end with a model error. An address you type there now counts as accepted.
+
+## [v2026.12.26-3] — 2026-12-26 — 4.3.1
+
+**A trusted directory remembers what it said** — a program or provider address that its files name is not used if it changed since, until you accept it with `bwoc workspace trust`. Upgrade if an agent works in a directory you trust.
+
+### Security
+
+- **A trusted directory cannot change what runs outside the sandbox.** Trusting a directory lets its `deepMemoryCmd` run and its `baseUrl` and project `endpoint` receive the provider key. Those are values in its own files, and a command an agent ran there could edit them for the next session. The harness now records them in `~/.bwoc/trusted-values.jsonl` when a session first starts there, with the content of any program in the directory that they run, and a value that changed is not used until you accept it. The first session after upgrading records what is there, so look at those values once.
+- **`bwoc connect` no longer runs any program an agent's manifest names.** With `"backend": "cli"`, a `cliCmd` other than `claude` or `codex` now needs the directory, or its workspace, to be trusted, and is recorded like the others.
+
+### Added
+
+- **`bwoc workspace trust [PATH]`** trusts a directory and accepts what its files name now, showing each value that changed. Before, trusting meant editing `~/.bwoc/trusted-dirs` by hand; that still works.
+
+## [v2026.12.26-2] — 2026-12-26 — 4.3.0
+
+**Agents that work with nobody at the keyboard, and a sandbox fix** — a directory you list runs without approval prompts. Upgrade on Linux: a sandboxed command could empty files outside its working directory.
+
+### Added
+
+- **Directories that run with no approval prompts.** List a directory in `~/.bwoc/unattended.toml` and a session there never asks: an `ask` becomes a denial, and the gated tools you name (`run_command`, for example) may run after the agent has read a file, which until now needed a person in chat and was refused in `bwoc run`. The gate still closes once content from outside reaches the session, and a command there cannot write `.bwoc/` or `config.manifest.json`. Linux only for the named tools. Without the file nothing changes. See HARNESS, "Unattended directories".
+
+### Security
+
+- **A sandboxed command can no longer truncate files outside the working directory.** On Linux the jail covered writing but not `truncate(2)`, so a command could empty any file the user owns. It needs kernel 6.2 or later; older kernels keep the previous behaviour.
+
+### Fixed
+
+- **A streamed reply no longer ends with "SSE parse error" by chance.** The OpenAI-compatible client read each network chunk on its own, so a line split across two chunks failed the turn. Lines are now joined first. A Thai or other multi-byte character split the same way no longer turns into `�`, with Anthropic models too.
+
+## [v2026.12.26-1] — 2026-12-26 — 4.2.0
+
+**A shell line in the session, and one palette** — `!` runs a command without leaving the chat, and the CLI, both terminal UIs and the site now share one set of colours.
+
+### Added
+
+- **`!` runs a shell command inside the chat TUI.** A line that starts with `!` is handed to the operator's own shell in the working directory, with the terminal returned to the command — so something that prompts, such as `gcloud auth login`, `ssh` or an editor, works — and the transcript keeps one line with its exit status. It is the operator's line, not the agent's: it runs outside the permission policy and the sandbox, and the model never sees it.
+
+### Changed
+
+- **One palette across the CLI and both terminal UIs.** `bwoc-core::design` now carries the colours of `bwoc.bemind.tech` — saffron `#f5a524` for what the operator acts on, lotus `#e879a8` for the second voice, run-green `#34d399` for health, warm off-white `#f4f1ea` for text, `#ff4038` for a refusal — and every consumer draws from it: the banner, `bwoc help`, the update and what's-new notices, `bwoc chat --tui`, `bwoc fleet` and `bwoc loop`. A terminal that advertises 24-bit colour (`COLORTERM=truecolor`/`24bit`, `TERM=*direct*`) gets the exact RGB; everywhere else the named ANSI colour keeps the hue and the user's theme decides the shade. `DESIGN.en.md` lists every token and the site value it comes from.
+
+- **README rewritten for 4.x, with a new cover.** Every fact checked against the released binary: the 4.0 skill rule and the 4.1 memory and grounds work now lead the page, the workspace tree matches what `bwoc init` writes, and `assets/cover.png` (rendered from the site's 3D scene) replaces a banner that showed files and commands this repository does not ship. The hand-written contents list, the stack diagram and the C4 diagram moved out; the first two already live in `PHILOSOPHY` §3.
+
+## [v2026.12.26-0] — 2026-12-26 — 4.1.0
+
+**A memory knows who spoke, and a decision knows what it rests on** — Phase 9's first three items, plus the release after 4.0.0 that makes them usable.
+
+### Added
+
+- **A memory keeps its speaker** (3.27). `bwoc memory mine` passes `--speaker`/`--scope` (`team` | `participant` | `personal`) to the configured `deepMemoryCmd`; the bundled `bwoc-deep-memory` stores both columns (migrating an older store in place on open) and filters on them with `bwoc memory search <query> <agent> --tier 2 --by <speaker> --scope <scope>`; a harness run mines its transcript as the agent, with `team` scope. A backend that rejects the new flags is called again without them, so its memories are still saved; a speaker or scope you type yourself is never dropped, and an unknown scope is an error.
+- **A decision names the words it rests on** (3.28), in both `bwoc council` and the bundled plugin's `protocol.sh`. `council propose --ground <path[:line]>` (repeatable) records `grounds` as `(path, index)` pairs, rejecting a path outside the workspace; `resolve` refuses a decision with no grounds unless `--no-grounds`, which records `grounds_waived: true`; and a vote carries `kind` (`agent` | `human`, set with `vote --kind`) so a reader can tell a person from an agent. A decision opened before 4.1 has no grounds: close it with `resolve --no-grounds`.
+- A person joins a team chat as a participant of kind `human`, and the harness marks their line as such (shipped in 4.0.0's train; recorded here for the Phase 9 record).
+
+### Fixed
+
+- **`bwoc team say` works.** In 4.0.0 it looked for the team in the wrong place (`.bwoc/teams/<id>/team.toml` instead of `.bwoc/teams/<id>.toml`) and answered `no team` for every team. It now loads the team the way every other team command does, which also refuses an id that is not a plain name, and `--json` escapes the name.
+- **`bwoc skill run` fails when the skill fails.** In 4.0.0 a skill that exited non-zero or timed out still ended in exit code 0 with the failure on stdout, so a script could not tell it from success. It now exits 1, prints the reason on stderr and leaves stdout empty.
 - `bwoc doctor` no longer says a vendor-CLI agent will "be a violation in 4.0.0": 4.0.0 shipped and the runtime rule applies to skills, so the agent-backend warning says what it is — an agent with no BWOC runtime.
+- **`--lead-depth` finishes what it starts.** In 4.0.0 the lead did not wait for tasks a worker handed back: it stopped when its own list was drained and cancelled them, or hung when a worker handed back more than the queue could hold. The lead now runs them itself: it waits for each, sends it through the same reviewer gate, counts it in the summary and toward `--max-tasks`, and removes its worktree. A handed-back id that is already in use is skipped; before, it deleted the worktree of the task using it. A worker can only hand work back if it may write: its worktree is a directory of its own, so an `allow` in the project's `.bwoc/harness-policy.toml` takes effect there only when the lead runs with `BWOC_TRUST_WORKDIR=1` (documented in `HARNESS`).
+- **A `personal` memory stays out unless asked for.** It is left out of the session-start wake-up and of every search without `--scope personal`, and `bwoc-deep-memory` rejects an unknown scope instead of storing it.
+- The herdr client on macOS keeps a reply that arrives just before herdr closes the connection, instead of reporting no answer.
+
+### Changed
+
+- The Council Decision Schema in `PLUGINS` documents `grounds`, `grounds_waived` and a vote's `kind`.
 
 ## [v2026.12.25-2] — 2026-12-25 — 4.0.0
 
@@ -1421,6 +1508,11 @@ Everything documented under the prior `[Unreleased]` "Phase 1 v2.0 work in progr
 
 **Open-source project hygiene**
 
+- `VISION.md` + `VISION.th.md` — project purpose, the arc BWOC models, success criteria, non-goals, tradeoff principles. Bilingual (EN canonical, TH translation).
+- `SECURITY.md` — coordinated disclosure process; scope; links to the existing threat model.
+- `CODE_OF_CONDUCT.md` — BWOC-native (Sīla 5 prohibitions + Brahmavihāra 4 dispositions); explicitly non-sectarian.
+- `VERSION.md` — current version mirror, source-of-truth pointer to `Cargo.toml`, SemVer policy, phase-vs-version distinction.
+- Root `README.md` Tech Stack section, badges (License · Rust · platforms · languages · status), table of contents, and footer (Contributing · Security · CoC · License).
 
 **Specification**
 

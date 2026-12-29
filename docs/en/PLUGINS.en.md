@@ -341,10 +341,12 @@ The decision moves through the protocol `proposed → discussing → voting → 
 | `participants` | array of string | yes | Agent ids drawn from the referenced `bwoc team`. A participant outside the team is rejected. |
 | `options` | array of string | yes | The choices being decided among (≥2). |
 | `rounds` | array | yes | Ordered discussion rounds. Each round carries turns `{ participant, message_ref }`, where `message_ref` points at the `bwoc send` envelope that holds the turn — the inbox is the transport, the record references it, never copies it. Append-only. |
-| `votes` | array | yes | One `{ participant, option, abstain }` per voter. Append-only; a re-cast appends, never overwrites (the trail is the point). |
+| `votes` | array | yes | One `{ participant, option, abstain, kind }` per voter. `kind` is `agent` (default) or `human` — a reader must be able to tell a person from an agent (Phase 9). Append-only; a re-cast appends, never overwrites (the trail is the point). |
 | `outcome` | string | no | The resolved option. Omitted until `status = resolved`. |
 | `dissent` | array | no | Recorded minority positions `{ participant, option, rationale }`. Preserved, never discarded — recording dissent is a purpose of the council. |
 | `evidence_links` | array | no | **Reuses the audit [Evidence kinds](#evidence-kinds)** — `{ kind, value, ... }` referents backing the decision. No council-specific evidence kinds. |
+| `grounds` | array | see below | The words the decision rests on, as `{ path, index? }` — a workspace-relative file plus an optional line. **Required to resolve** (Phase 9): `resolve` refuses a decision whose grounds are empty unless `--no-grounds` is passed. A quote cannot be checked; a path and a line can. |
+| `grounds_waived` | boolean | no | Present and `true` when the decision was resolved with `--no-grounds`, i.e. made outside a conversation. The record says so rather than pretending it had grounds. |
 | `opened_at` | string (ISO 8601 datetime) | yes | When the decision was proposed. |
 | `closed_at` | string (ISO 8601 datetime) | no | When it resolved or was abandoned. Omitted while open. |
 
@@ -352,7 +354,7 @@ Optional fields are **omitted from the entry** when absent — an unresolved dec
 
 ### Field stability
 
-`decision_id` is the stable key. `status`, `rounds`, `votes`, `outcome`, `dissent`, and `closed_at` are mutable as the protocol advances (rounds + votes accumulate, status transitions, outcome/closed_at fill on resolve); never key on them. `participants` and `options` are fixed at propose time — a change to either is a new decision, not an edit.
+`decision_id` is the stable key. `status`, `rounds`, `votes`, `outcome`, `dissent`, and `closed_at` are mutable as the protocol advances (rounds + votes accumulate, status transitions, outcome/closed_at fill on resolve); never key on them. `participants`, `options` and `grounds` are fixed at propose time — a change to any of them is a new decision, not an edit.
 
 ### Example
 
@@ -363,10 +365,11 @@ Optional fields are **omitted from the entry** when absent — an unresolved dec
   "participants": ["agent-jisoo", "agent-jennie", "agent-lisa", "agent-rose"],
   "options":      ["adopt", "defer"],
   "rounds":       [{ "round": 1, "turns": [{ "participant": "agent-jisoo", "message_ref": "msg-20260528T120000Z-a1b2c" }] }],
-  "votes":        [{ "participant": "agent-jisoo", "option": "adopt", "abstain": false }],
+  "votes":        [{ "participant": "agent-jisoo", "option": "adopt", "abstain": false, "kind": "agent" }],
   "outcome":      "adopt",
   "dissent":      [],
   "evidence_links": [{ "kind": "file", "value": "notes/2026-05-28_council-plugin-architecture.md" }],
+  "grounds":      [{ "path": ".bwoc/teams/squad/chat.jsonl", "index": 12 }],
   "opened_at":    "2026-05-28T12:00:00Z",
   "closed_at":    "2026-05-28T12:30:00Z"
 }

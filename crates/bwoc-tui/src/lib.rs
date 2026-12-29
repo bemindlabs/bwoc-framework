@@ -83,6 +83,9 @@ pub struct TuiArgs {
     /// <path>` to the harness so this session joins a team's shared channel;
     /// `None` keeps it solo. The caller (`bwoc chat --team`) resolves the path.
     pub team_chat: Option<PathBuf>,
+    /// Forwarded as `--as=<name>` with `team_chat`: the person at the keyboard,
+    /// who can be asked to share their `personal` memories.
+    pub person: Option<String>,
     /// Project mode (bare `bwoc`): `Some` when `agent_path` is a plain working
     /// directory, not an incarnated agent. The runtime comes from here instead
     /// of a manifest, and `agent_id` is only a display name.
@@ -273,6 +276,7 @@ pub fn run(args: TuiArgs) -> i32 {
             &endpoint,
             &backend_name,
             args.team_chat.as_deref(),
+            args.person.as_deref(),
         );
         if let Some(p) = &project_argv_base {
             argv.extend(project_argv(&args.agent_id, p, session_file.as_deref()));
@@ -403,6 +407,7 @@ fn harness_argv(
     endpoint: &str,
     backend: &str,
     team_chat: Option<&std::path::Path>,
+    person: Option<&str>,
 ) -> Vec<String> {
     let mut argv = vec![
         "--chat".to_string(),
@@ -420,6 +425,9 @@ fn harness_argv(
     if let Some(log) = team_chat {
         argv.push("--team-chat".to_string());
         argv.push(log.to_string_lossy().into_owned());
+        if let Some(name) = person {
+            argv.push(format!("--as={name}"));
+        }
     }
     argv
 }
@@ -470,6 +478,8 @@ enum Flow {
     OpenAgent(String),
     /// Arrange the panes (`/layout <name>`).
     Layout(String),
+    /// Run a `!` line in the operator's own shell (see [`run_shell`]).
+    Shell(String),
 }
 
 /// A pending permission request awaiting the operator's `a`/`d` decision.
@@ -1228,6 +1238,63 @@ impl Drop for TerminalGuard {
     }
 }
 
+/// The shell a `!` line runs in: `sh -c`, or `cmd /C` on Windows.
+fn shell_command(cmd: &str) -> Command {
+    #[cfg(not(windows))]
+    let (program, flag) = ("sh", "-c");
+    #[cfg(windows)]
+    let (program, flag) = ("cmd", "/C");
+    let mut c = Command::new(program);
+    c.arg(flag).arg(cmd);
+    c
+}
+
+/// How a finished child is reported: its exit code, or the signal that ended it.
+fn shell_status_line(status: &std::process::ExitStatus) -> String {
+    match status.code() {
+        Some(code) => format!("exit {code}"),
+        None => "ended by a signal".to_string(),
+    }
+}
+
+/// Run one `!` line in the operator's own shell.
+///
+/// The line belongs to the operator, not the model: the TUI hands the terminal
+/// over — raw mode off, alternate screen left — so a command that prompts or
+/// draws (`gcloud auth login`, `ssh`, an editor) works as it would in a
+/// terminal, waits for Enter, then returns with one transcript line naming its
+/// exit status. Nothing goes through the harness, so the permission policy and
+/// the sandbox do not apply, and the agent never sees the command or its output.
+fn run_shell(
+    term: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    app: &mut App,
+    cmd: &str,
+) -> io::Result<()> {
+    let dir = app.workdir.clone();
+    // Not fatal if this fails: the command can still run, and `setup_terminal`
+    // below is what the caller sees fail.
+    let _ = restore_terminal();
+    println!("$ {cmd}");
+    let mut command = shell_command(cmd);
+    if let Some(dir) = &dir {
+        command.current_dir(dir);
+    }
+    let line = match command.status() {
+        Ok(status) => format!("$ {cmd} → {}", shell_status_line(&status)),
+        Err(e) => format!("$ {cmd} → could not run: {e}"),
+    };
+    println!("\n[{line}] — press Enter to return to bwoc");
+    let mut buf = String::new();
+    let _ = io::stdin().read_line(&mut buf);
+
+    *term = setup_terminal()?;
+    // A new alternate screen: drop the cached buffer so every cell is repainted.
+    term.clear()?;
+    app.conversation.push(line);
+    app.scroll = 0;
+    Ok(())
+}
+
 /// Serialize a [`ChatInput`] and write it as one line to the child's stdin.
 /// A broken pipe (harness exited) is surfaced so the loop can wind down.
 fn send_input(stdin: &mut ChildStdin, input: &ChatInput) -> io::Result<()> {
@@ -1331,6 +1398,14 @@ fn event_loop(
                             if let Err(why) = panes.set_layout(&name) {
                                 app.conversation.push(why);
                             }
+                        }
+                        Flow::Shell(cmd) => {
+                            run_shell(term, app, &cmd)?;
+                            // The command left the terminal in its own modes and
+                            // the TUI re-entered the alternate screen: re-apply
+                            // mouse tracking on the next frame.
+                            mouse = false;
+                            dirty = true;
                         }
                         // Polite quit before we tear down the terminal (or
                         // restart the harness on another conversation).
@@ -1471,6 +1546,20 @@ fn handle_key(app: &mut App, stdin: &mut ChildStdin, key: KeyEvent) -> io::Resul
             if text.trim().is_empty() {
                 return Ok(Flow::Continue);
             }
+            // `!` is the operator's own shell, not the model's: check it before
+            // the `/` branch, since `!` is not a slash command.
+            if let Some(cmd) = complete::parse_shell(&text) {
+                if cmd.is_empty() {
+                    app.conversation.push(
+                        "● !<command> runs it in your own shell here, outside the model — \
+                         e.g. `!git status`"
+                            .to_string(),
+                    );
+                    return Ok(Flow::Continue);
+                }
+                app.scroll = 0;
+                return Ok(Flow::Shell(cmd.to_string()));
+            }
             app.scroll = 0; // jump to live so the reply is visible
             if app.workdir.is_some()
                 && let Some(cmd) = complete::parse_slash(&text)
@@ -1543,6 +1632,10 @@ fn run_slash(app: &mut App, stdin: &mut ChildStdin, cmd: complete::Slash) -> io:
                 complete::COMMANDS
                     .iter()
                     .map(|(name, desc)| format!("●   {name:<7} {desc}")),
+            );
+            app.conversation.push(
+                "●   !cmd    run a shell command here, in your own shell (the model never sees it)"
+                    .to_string(),
             );
             app.conversation.push(
                 "●   @path   attach a project file to your message (Tab completes)".to_string(),
@@ -2292,7 +2385,7 @@ fn draw_panes(f: &mut ratatui::Frame, main: &App, panes: &Panes) {
             Style::default().add_modifier(Modifier::BOLD),
         ),
     ]))
-    .style(Style::default().fg(Color::DarkGray));
+    .style(Style::default().fg(tone(design::color::MUTED)));
     f.render_widget(footer, rows[1]);
 }
 
@@ -2409,7 +2502,7 @@ fn draw_pane(f: &mut ratatui::Frame, area: Rect, app: &App, focused: bool) {
     let border = if focused {
         Style::default().fg(tone(design::color::ACCENT))
     } else {
-        Style::default().fg(Color::DarkGray)
+        Style::default().fg(tone(design::color::MUTED))
     };
     let block = Block::default()
         .borders(Borders::ALL)
@@ -2462,7 +2555,7 @@ fn draw_popup(f: &mut ratatui::Frame, body: Rect, popup: &Popup, sel: usize) {
         .map(|(i, (name, desc))| {
             let style = if i == sel {
                 Style::default()
-                    .fg(Color::Black)
+                    .fg(tone(design::color::ON_ACCENT))
                     .bg(tone(design::color::ACCENT))
             } else {
                 Style::default()
@@ -2496,8 +2589,14 @@ fn draw_popup(f: &mut ratatui::Frame, body: Rect, popup: &Popup, sel: usize) {
 
 /// Map a design token's ANSI half to ratatui's *named* colour, so the user's
 /// terminal theme keeps authority over the exact shade.
+/// A token as a ratatui colour: the exact brand RGB on a 24-bit terminal, the
+/// named ANSI colour elsewhere (the user's theme then owns the shade).
 fn tone(t: design::ColorToken) -> Color {
     use design::Ansi;
+    if design::truecolor() {
+        let (r, g, b) = t.rgb;
+        return Color::Rgb(r, g, b);
+    }
     match t.ansi {
         Ansi::Black => Color::Black,
         Ansi::Red => Color::Red,
@@ -2517,7 +2616,7 @@ fn draw_status(f: &mut ratatui::Frame, area: Rect, app: &App) {
     let p = Paragraph::new(Line::from(Span::styled(
         text,
         Style::default()
-            .fg(Color::Black)
+            .fg(tone(design::color::ON_ACCENT))
             .bg(tone(design::color::ACCENT))
             .add_modifier(Modifier::BOLD),
     )));
@@ -2801,17 +2900,25 @@ fn transcript_style(line: &str) -> Style {
     }
 }
 
+/// The input border while a permission request is pending: one line, so only the
+/// first line of the detail. All of it is in the transcript.
+fn permission_title(p: &Pending, input_empty: bool) -> String {
+    let detail = p.detail.lines().next().unwrap_or_default();
+    let first = if input_empty {
+        ""
+    } else {
+        "clear the input, then "
+    };
+    format!(
+        " permission: {} ({detail}) — {first}[a]llow / [d]eny ",
+        p.tool
+    )
+}
+
 fn draw_input(f: &mut ratatui::Frame, area: Rect, app: &App, cursor_visible: bool) {
     let (title, border) = match &app.pending {
         Some(p) => (
-            if app.input.is_empty() {
-                format!(" permission: {} ({}) — [a]llow / [d]eny ", p.tool, p.detail)
-            } else {
-                format!(
-                    " permission: {} ({}) — clear the input, then [a]llow / [d]eny ",
-                    p.tool, p.detail
-                )
-            },
+            permission_title(p, app.input.is_empty()),
             Style::default()
                 .fg(tone(design::color::WARNING))
                 .add_modifier(Modifier::BOLD),
@@ -2862,7 +2969,7 @@ fn draw_footer(f: &mut ratatui::Frame, area: Rect, completions: bool, pane: bool
             Style::default().add_modifier(Modifier::BOLD),
         ),
     ]))
-    .style(Style::default().fg(Color::DarkGray));
+    .style(Style::default().fg(tone(design::color::MUTED)));
     f.render_widget(footer, area);
 }
 
@@ -3478,9 +3585,9 @@ fn draw_palette(f: &mut ratatui::Frame, area: Rect, fleet: &Fleet) {
 
     f.render_widget(
         Paragraph::new(Line::from(vec![
-            Span::styled("› ", Style::default().fg(Color::DarkGray)),
+            Span::styled("› ", Style::default().fg(tone(design::color::MUTED))),
             Span::raw(query.to_string()),
-            Span::styled("▏", Style::default().fg(Color::Gray)),
+            Span::styled("▏", Style::default().fg(tone(design::color::ACCENT))),
         ])),
         irows[0],
     );
@@ -3490,10 +3597,10 @@ fn draw_palette(f: &mut ratatui::Frame, area: Rect, fleet: &Fleet) {
         .map(|(i, it)| {
             let style = if i == sel {
                 Style::default()
-                    .fg(Color::White)
+                    .fg(tone(design::color::TEXT))
                     .add_modifier(Modifier::BOLD)
             } else {
-                Style::default().fg(Color::Gray)
+                Style::default().fg(tone(design::color::MUTED))
             };
             let marker = if i == sel { "▶ " } else { "  " };
             ListItem::new(Line::from(Span::styled(
@@ -3516,13 +3623,13 @@ fn draw_fleet_sidebar(f: &mut ratatui::Frame, area: Rect, fleet: &Fleet) {
                 .map(|p| !p.streaming.is_empty() || p.pending.is_some())
                 .unwrap_or(false);
             let (dot, color) = if busy {
-                ("●", Color::Green)
+                ("●", tone(design::color::WORKING))
             } else if a.inbox_count > 0 {
-                ("◍", Color::Yellow)
+                ("◍", tone(design::color::IDLE))
             } else if a.running {
-                ("●", Color::DarkGray)
+                ("●", tone(design::color::RUNNING))
             } else {
-                ("○", Color::DarkGray)
+                ("○", tone(design::color::STALE))
             };
             let name = a.id.strip_prefix("agent-").unwrap_or(&a.id).to_string();
             let unread = if a.inbox_count > 0 {
@@ -3532,10 +3639,10 @@ fn draw_fleet_sidebar(f: &mut ratatui::Frame, area: Rect, fleet: &Fleet) {
             };
             let name_style = if i == fleet.selected {
                 Style::default()
-                    .fg(Color::White)
+                    .fg(tone(design::color::TEXT))
                     .add_modifier(Modifier::BOLD)
             } else {
-                Style::default().fg(Color::Gray)
+                Style::default().fg(tone(design::color::MUTED))
             };
             ListItem::new(Line::from(vec![
                 Span::styled(format!("{dot} "), Style::default().fg(color)),
@@ -3674,6 +3781,7 @@ mod tests {
             "https://api.openai.com/v1",
             "openai-compatible",
             None,
+            None,
         );
         assert_eq!(
             argv,
@@ -3698,6 +3806,7 @@ mod tests {
             None,
             DEFAULT_ENDPOINT,
             "ollama",
+            None,
             None,
         );
         assert_eq!(
@@ -3725,6 +3834,7 @@ mod tests {
             DEFAULT_ENDPOINT,
             "openrouter",
             None,
+            None,
         );
         let i = argv
             .iter()
@@ -3741,6 +3851,7 @@ mod tests {
             DEFAULT_ENDPOINT,
             "ollama",
             Some(std::path::Path::new("/ws/.bwoc/teams/squad/chat.jsonl")),
+            None,
         );
         // `--team-chat <path>` is appended as a trailing pair.
         let i = argv
@@ -3756,6 +3867,30 @@ mod tests {
             argv.get(i + 1).map(String::as_str),
             Some("/ws/.bwoc/teams/squad/chat.jsonl")
         );
+    }
+
+    #[test]
+    fn harness_argv_names_the_person_only_in_a_team() {
+        let argv = |team: Option<&Path>| {
+            harness_argv(Path::new("/ws/a"), None, "e", "ollama", team, Some("kla"))
+        };
+        let team = argv(Some(Path::new("/ws/.bwoc/teams/squad/chat.jsonl")));
+        assert_eq!(team.last().map(String::as_str), Some("--as=kla"));
+        assert!(!argv(None).iter().any(|a| a.starts_with("--as")));
+    }
+
+    #[test]
+    fn a_long_permission_detail_does_not_push_the_keys_off_the_title() {
+        let p = Pending {
+            id: "p1".into(),
+            tool: "memory_personal".into(),
+            detail: "use these memories?\nline two".into(),
+            shown_at: std::time::Instant::now(),
+        };
+        let title = permission_title(&p, true);
+        assert!(title.contains("use these memories?"), "{title}");
+        assert!(!title.contains("line two"), "{title}");
+        assert!(title.contains("[a]llow / [d]eny"), "{title}");
     }
 
     #[test]
@@ -4359,6 +4494,22 @@ mod tests {
         assert!(!app.scroll_key(KeyCode::PageUp));
         assert!(!app.scroll_key(KeyCode::PageDown));
         assert!(!app.scroll_key(KeyCode::Enter));
+    }
+
+    /// The `!` path end to end without a terminal: the same shell a key press
+    /// would use, its status text, and the parser that decides it is one.
+    #[test]
+    fn a_shell_line_runs_and_reports_its_status() {
+        let mut ok = shell_command("echo bwoc-shell-line");
+        ok.stdout(Stdio::null());
+        let ok = ok.status().expect("sh -c echo runs");
+        assert!(ok.success(), "{}", shell_status_line(&ok));
+        assert_eq!(shell_status_line(&ok), "exit 0");
+
+        let mut bad = shell_command("exit 3");
+        let bad = bad.status().expect("sh -c exit runs");
+        assert_eq!(shell_status_line(&bad), "exit 3");
+        assert!(!bad.success());
     }
 
     #[test]

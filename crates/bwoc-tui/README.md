@@ -35,6 +35,8 @@ let code = bwoc_tui::run(bwoc_tui::TuiArgs {
     agent_path: std::path::PathBuf::from("agents/agent-pi"),
     backend_name: "ollama".to_string(),
     team_chat: None,
+    person: None,
+    project: None,
 });
 ```
 

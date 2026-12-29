@@ -517,6 +517,48 @@ fn describe_filters(status: Option<&str>, backend: Option<&str>) -> String {
     }
 }
 
+/// `bwoc workspace trust [PATH]`: the operator accepts what the directory's
+/// files say now (see [`bwoc_core::trusted_values`]).
+pub fn run_trust(path: Option<PathBuf>) -> i32 {
+    let path = path.unwrap_or_else(|| PathBuf::from("."));
+    let dir = match path.canonicalize() {
+        Ok(dir) if dir.is_dir() => dir,
+        _ => {
+            eprintln!(
+                "bwoc workspace trust: {} is not a directory",
+                path.display()
+            );
+            return crate::exit::USAGE;
+        }
+    };
+    let (before, now) = match bwoc_core::trusted_values::accept(&dir, sha256_hex) {
+        Ok(values) => values,
+        Err(e) => {
+            eprintln!("bwoc workspace trust: {e}");
+            return crate::exit::ERROR;
+        }
+    };
+    println!("Trusted {}", dir.display());
+    if now.is_empty() {
+        println!("  its files name no program, no provider address and no permission policy");
+    }
+    // Without an earlier record nothing changed: show the values alone.
+    let before = before.unwrap_or_else(|| now.clone());
+    // `{:?}` escapes control characters: these values come from the directory.
+    for (name, value) in now.iter().filter(|(k, v)| before.get(*k) == Some(*v)) {
+        println!("  {}: {value:?}", name.escape_debug());
+    }
+    for line in bwoc_core::trusted_values::differences(&before, &now) {
+        println!("  {line}");
+    }
+    0
+}
+
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(bytes))
+}
+
 pub fn run_prune(args: PruneArgs) -> i32 {
     let Some(root) = find_workspace_root(args.path) else {
         eprintln!(

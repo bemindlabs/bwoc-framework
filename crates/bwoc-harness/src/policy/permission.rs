@@ -152,6 +152,15 @@ pub struct Policy {
     /// operator-approved allow — it never weakens a deny.
     pub session_grants:
         std::sync::Arc<std::sync::Mutex<std::collections::HashSet<(String, String)>>>,
+    /// `Some` when the operator listed the directory in `~/.bwoc/unattended.toml`:
+    /// nobody will answer, so an `ask` is a denial. The names are the gated tools
+    /// that may run on local taint ([`super::unattended_grant`]). Never read from
+    /// `harness-policy.toml`, which the agent's own directory holds.
+    pub unattended: Option<Vec<String>>,
+    /// The policy the operator accepted, when the file is no longer that one:
+    /// the stricter of the two decides each call, so an edit can take
+    /// permissions away but not add any (`bwoc workspace trust` accepts it).
+    pub accepted: Option<std::sync::Arc<Policy>>,
 }
 
 impl Policy {
@@ -194,6 +203,8 @@ impl Default for Policy {
             session_grants: std::sync::Arc::new(std::sync::Mutex::new(
                 std::collections::HashSet::new(),
             )),
+            unattended: None,
+            accepted: None,
         }
     }
 }
@@ -299,6 +310,22 @@ impl From<HarnessPolicy> for Policy {
     }
 }
 
+fn strictness(mode: &Mode) -> u8 {
+    match mode {
+        Mode::Allow => 0,
+        Mode::Ask => 1,
+        Mode::Deny => 2,
+    }
+}
+
+pub(crate) fn stricter(a: Mode, b: Mode) -> Mode {
+    if strictness(&a) >= strictness(&b) {
+        a
+    } else {
+        b
+    }
+}
+
 fn parse_mode(s: &str) -> Option<Mode> {
     match s.to_lowercase().trim() {
         "allow" => Some(Mode::Allow),
@@ -356,8 +383,37 @@ pub fn resolve_effective_mode(policy: &Policy, tool_name: &str, arguments_json: 
 /// capability gate (`computer` is `Gated`) and the t30 ambient-backend refusal.
 pub const ASK_BY_DEFAULT_TOOLS: &[&str] = &["computer"];
 
-/// Resolve the effective mode without applying `ask` logic.
+/// Resolve the effective mode without applying `ask` logic. In an unattended
+/// directory `ask` has nobody to go to, so it is a denial.
 fn resolve_mode(policy: &Policy, tool_name: &str, arguments_json: &str) -> ResolvedMode {
+    let mut resolved = resolve_declared_mode(policy, tool_name, arguments_json);
+    if let Some(accepted) = &policy.accepted {
+        let limit = resolve_declared_mode(accepted, tool_name, arguments_json).mode;
+        if strictness(&limit) > strictness(&resolved.mode) {
+            resolved = ResolvedMode {
+                mode: limit,
+                reason: Some(format!(
+                    "`{tool_name}` is permitted only by a change to \
+                     `.bwoc/harness-policy.toml` that the operator has not accepted \
+                     (`bwoc workspace trust`)"
+                )),
+            };
+        }
+    }
+    if policy.unattended.is_some() && resolved.mode == Mode::Ask {
+        return ResolvedMode {
+            mode: Mode::Deny,
+            reason: Some(format!(
+                "`{tool_name}` needs an approval and this directory is unattended, so \
+                 nobody can give one. Work without it."
+            )),
+        };
+    }
+    resolved
+}
+
+/// The mode the policy itself declares for a call.
+fn resolve_declared_mode(policy: &Policy, tool_name: &str, arguments_json: &str) -> ResolvedMode {
     // 1. Per-tool override.
     if let Some(m) = policy.tools.get(tool_name) {
         return ResolvedMode {
@@ -612,7 +668,9 @@ fn fail_safe_ask(policy: &Policy, tool_name: &str) -> PermissionDecision {
     } else {
         // Fail-safe to default_mode (which is deny unless explicitly set to
         // allow, which would be unusual).
-        match &policy.default_mode {
+        let limit = policy.accepted.as_ref().map(|p| p.default_mode.clone());
+        let default_mode = stricter(policy.default_mode.clone(), limit.unwrap_or(Mode::Allow));
+        match default_mode {
             Mode::Allow => PermissionDecision::Allow,
             _ => PermissionDecision::Deny {
                 reason: format!(

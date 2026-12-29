@@ -72,6 +72,7 @@ fn inv(tool_name: &str, args_json: &str, workdir: &Path, confine: bool) -> ToolI
         args_json: args_json.to_string(),
         workdir: workdir.to_path_buf(),
         confine,
+        seal_control_plane: false,
     }
 }
 
@@ -306,6 +307,31 @@ fn c5_unmarshallable_tool_denied_fail_closed() {
     );
 }
 
+/// The parent's own dispatch, in a build where the child is real: of the tools
+/// that cannot be marshalled, only `memory_search` runs.
+#[tokio::test]
+async fn c5_memory_search_is_the_only_exception() {
+    use bwoc_harness::deep_memory::{DeepMemoryCmd, MemorySearch, PersonalMemory};
+    use bwoc_harness::turn_executor::execute_proceeded;
+
+    let work = tempfile::tempdir().unwrap();
+    let ctx = bwoc_harness::tools::ToolContext::new(work.path());
+    let sandbox = bwoc_harness::sandbox::make_os_sandbox(work.path());
+    let trust = bwoc_core::trust::TrustLevel::Trusted;
+    let args = r#"{"query":"tls"}"#;
+    let dm = DeepMemoryCmd::from_cmd(Some("echo")).unwrap();
+    let mut registry = bwoc_harness::tools::registry::default_registry();
+    registry.register(PersonalMemory::new(dm.clone(), "kla".into()));
+    registry.register(MemorySearch::new(dm));
+
+    let out = execute_proceeded("memory_personal", args, &ctx, &registry, &*sandbox, trust).await;
+    assert!(out.denied, "{}", out.content);
+
+    let out = execute_proceeded("memory_search", args, &ctx, &registry, &*sandbox, trust).await;
+    assert!(!out.denied, "{}", out.content);
+    assert_eq!(out.content.trim(), "search tls --exclude-scope personal");
+}
+
 // ── C7/C8 — writes land on disk through the child ───────────────────────────
 #[test]
 fn write_file_executes_in_child_and_lands_on_disk() {
@@ -388,4 +414,26 @@ fn baseline_fresh_static_memory_each_child() {
         b.static_probe, 0,
         "baseline: second child must ALSO see fresh static memory"
     );
+}
+
+/// `truncate(2)` takes a path, not an open file, so the jail's write right does
+/// not cover it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_command_cannot_truncate_a_file_outside_the_worktree() {
+    let _serial = serial();
+    let (wd, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (inside, outside) = (wd.path().join("in.txt"), other.path().join("out.txt"));
+    std::fs::write(&inside, "inside").unwrap();
+    std::fs::write(&outside, "outside").unwrap();
+    for file in [&inside, &outside] {
+        let command = format!(
+            "python3 -I -c 'import os; os.truncate(\"{}\", 0)'",
+            file.display()
+        );
+        let args = serde_json::json!({ "command": command }).to_string();
+        run_isolated(&harness_bin(), &inv("run_command", &args, wd.path(), true)).unwrap();
+    }
+    assert_eq!(std::fs::read_to_string(&inside).unwrap(), "");
+    assert_eq!(std::fs::read_to_string(&outside).unwrap(), "outside");
 }

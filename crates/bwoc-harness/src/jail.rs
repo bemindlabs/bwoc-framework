@@ -115,6 +115,33 @@ impl JailSpec {
         JailSpec { rw, ro_exec }
     }
 
+    /// Take away write access to the files that decide what the agent may do:
+    /// `<worktree>/.bwoc/` and `<worktree>/config.manifest.json`. The next
+    /// session reads both outside the jail, so a command that could edit them
+    /// could leave it.
+    ///
+    /// Landlock only adds access, so there is no "all but these": the worktree
+    /// itself becomes read-only and each entry in it, except those, is writable.
+    /// The cost is that a command cannot create, rename or delete an entry
+    /// directly in the worktree's top directory.
+    pub fn seal_control_plane(mut self, worktree: &Path) -> Self {
+        let canon = |p: PathBuf| std::fs::canonicalize(&p).unwrap_or(p);
+        let root = canon(worktree.to_path_buf());
+        let control = [
+            canon(root.join(".bwoc")),
+            canon(root.join("config.manifest.json")),
+        ];
+        self.rw.retain(|p| p != worktree);
+        self.ro_exec.push(root.clone());
+        let entries = std::fs::read_dir(&root).into_iter().flatten().flatten();
+        // Resolved, because a rule follows a symlink: one that points outside,
+        // at a control file, or at a directory holding one grants nothing.
+        self.rw.extend(entries.map(|e| canon(e.path())).filter(|p| {
+            p.starts_with(&root) && !control.iter().any(|c| c.starts_with(p) || p.starts_with(c))
+        }));
+        self
+    }
+
     /// The jail for the parent's post-turn `git` on a child-touched worktree
     /// (C7): rw on the worktree + the git common dir (the linked-worktree gitdir
     /// lives outside the worktree); read+exec on the system allowlist. Combined
@@ -176,14 +203,17 @@ mod linux_impl {
         // ABI::V1 covers read/write/exec — all t7a needs. BestEffort downgrades
         // (rather than erroring) on older kernels; on a Landlock-less kernel the
         // created ruleset carries no fd, which is our "unavailable" signal.
+        // `Truncate` (kernel 6.2+) is separate because `truncate(2)` takes a path
+        // and needs no write right.
         let abi = ABI::V1;
+        let all = AccessFs::from_all(abi) | AccessFs::Truncate;
         let ruleset = Ruleset::default()
             .set_compatibility(CompatLevel::BestEffort)
-            .handle_access(AccessFs::from_all(abi))
+            .handle_access(all)
             .ok()?
             .create()
             .ok()?
-            .add_rules(path_beneath_rules(&spec.rw, AccessFs::from_all(abi)))
+            .add_rules(path_beneath_rules(&spec.rw, all))
             .ok()?
             .add_rules(path_beneath_rules(&spec.ro_exec, AccessFs::from_read(abi)))
             .ok()?;

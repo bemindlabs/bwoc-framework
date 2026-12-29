@@ -7,6 +7,7 @@
 //!
 //! `bwoc help` with no topic lists what's available.
 
+use bwoc_core::design;
 use std::io::{self, IsTerminal};
 
 pub struct HelpArgs {
@@ -141,27 +142,27 @@ fn print_index(c: &Colors) {
 }
 
 struct Colors {
-    bold_cyan: &'static str,
-    yellow: &'static str,
-    dim: &'static str,
-    reset: &'static str,
+    bold_cyan: String,
+    yellow: String,
+    dim: String,
+    reset: String,
 }
 
 impl Colors {
     fn for_tty(on: bool) -> Self {
         if on {
             Self {
-                bold_cyan: "\x1b[1;36m",
-                yellow: "\x1b[33m",
-                dim: "\x1b[2m",
-                reset: "\x1b[0m",
+                bold_cyan: design::color::TEXT.fg_escape(true),
+                yellow: design::color::ACCENT.fg_escape(false),
+                dim: "\x1b[2m".to_string(),
+                reset: "\x1b[0m".to_string(),
             }
         } else {
             Self {
-                bold_cyan: "",
-                yellow: "",
-                dim: "",
-                reset: "",
+                bold_cyan: String::new(),
+                yellow: String::new(),
+                dim: String::new(),
+                reset: String::new(),
             }
         }
     }

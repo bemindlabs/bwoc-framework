@@ -9,7 +9,7 @@ The owner set the direction for 4.0.0: an agent that is only prose is out of sup
 
 ## Decisions
 
-- **A capability comes from what the environment supplies and enforces, not from text handed to a model.** Evidence: `notes/2026-12-25_runtime-skill-prototype.md` — the same six lines about CVSS metrics took a large model from 80% to 100% of exact scores, and a 30B model reading prose was not repaired by them; only the computing tool was reliable.
+- **A capability comes from what the environment supplies and enforces, not from text handed to a model.** Evidence: `notes/2026-12-25_runtime-skill-prototype.md` — the same six lines about CVSS metrics, as text, took a large model from 80% to 92% of exact scores on prose, and the computing tool to 100%. A 30B model was not repaired by the text; the tool repaired it on structured input only (4/4), not on prose (0/4). *(Corrected 2026-12-26: this said 80% to 100%, and that the tool was reliable without that limit.)*
 - **BWOC holds the formats and the engine; Mind holds the environment and its evidence.** The formats (agent, `config.manifest.json`, skill `manifest.toml`, eval fixture), the backend adapters, the Rust turn-executor and sandbox, and the compatibility contract stay here. `fence`, `consent`, `ledger`, `memory`, `soul`, `a2a`, `fleet` and `mind eval` stay in Mind.
 - **No second eval.** `bwoc eval` remains an offline fixture runner; job-level evidence is `mind eval` (`mind/evals@2`). No ledger, no scoring store, no model-graded judge here.
 - **No rename.** *Environmental intelligence infrastructure* names the shared category, not a new name for BWOC.

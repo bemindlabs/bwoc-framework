@@ -19,7 +19,7 @@
 //! Async throughout (`tokio::process`) to match the harness runtime — the
 //! sync `bwoc-core::deep_memory::ShellDeepMemory` stays the CLI's client.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -59,6 +59,29 @@ fn child_env() -> std::collections::HashMap<String, String> {
 #[derive(Debug, Clone)]
 pub struct DeepMemoryCmd {
     cmd: String,
+    /// The directory whose manifest named the command.
+    dir: Option<PathBuf>,
+    /// That manifest's `agentId`: whose memories this session makes.
+    agent: String,
+}
+
+/// May the command that `workdir`'s manifest names run? `Err` says why not.
+fn check_trust(workdir: &Path) -> Result<(), String> {
+    // The manifest names a program to run, so the operator must trust the
+    // directory it came from first.
+    if !crate::workdir_trust::is_trusted(workdir) {
+        let what = "`deepMemoryCmd` was not run";
+        return Err(crate::workdir_trust::notice(what, workdir));
+    }
+    // Trusted then is not trusted now: the command, or a program of the
+    // directory that it runs, may have been edited since.
+    bwoc_core::trusted_values::check_command(
+        workdir,
+        bwoc_core::trusted_values::DEEP_MEMORY_CMD,
+        bwoc_core::trusted_values::DEEP_MEMORY_FILES,
+        crate::workdir_trust::sha256_hex,
+    )
+    .map_err(|why| format!("[bwoc-harness] warning: {why}"))
 }
 
 impl DeepMemoryCmd {
@@ -69,17 +92,14 @@ impl DeepMemoryCmd {
         let m =
             bwoc_core::manifest::Manifest::load_from_path(&workdir.join("config.manifest.json"))
                 .ok()?;
-        let dm = Self::from_cmd(m.deep_memory_cmd.as_deref())?;
-        // The manifest names a program to run, so the operator must trust the
-        // directory it came from first.
-        if !crate::workdir_trust::is_trusted(workdir) {
+        let mut dm = Self::from_cmd(m.deep_memory_cmd.as_deref())?;
+        if let Err(why) = check_trust(workdir) {
             static ONCE: std::sync::Once = std::sync::Once::new();
-            ONCE.call_once(|| {
-                let what = "`deepMemoryCmd` was not run";
-                eprintln!("{}", crate::workdir_trust::notice(what, workdir));
-            });
+            ONCE.call_once(|| eprintln!("{why}"));
             return None;
         }
+        dm.dir = Some(workdir.to_path_buf());
+        dm.agent = m.agent_id;
         Some(dm)
     }
 
@@ -94,7 +114,11 @@ impl DeepMemoryCmd {
             {
                 None
             }
-            Some(s) => Some(Self { cmd: s.to_string() }),
+            Some(s) => Some(Self {
+                cmd: s.to_string(),
+                dir: None,
+                agent: String::new(),
+            }),
         }
     }
 
@@ -108,7 +132,13 @@ impl DeepMemoryCmd {
     }
 
     /// Run `<cmd> <sub-args…>` with a timeout; `Ok(stdout)` on exit 0.
+    ///
+    /// This runs outside the sandbox, and the agent may have edited the program
+    /// since the session started, so every run checks it again.
     async fn invoke(&self, sub_args: &[&str], timeout: Duration) -> Result<String, String> {
+        if let Some(dir) = &self.dir {
+            check_trust(dir).map_err(|why| why.replace("[bwoc-harness] warning: ", ""))?;
+        }
         let Some((program, mut args)) = self.argv() else {
             return Err("deepMemoryCmd is empty".to_string());
         };
@@ -152,23 +182,43 @@ impl DeepMemoryCmd {
         }
     }
 
-    /// `search "<query>"`: semantic recall mid-run (powers `memory_search`).
+    /// `search "<query>"`: semantic recall mid-run (powers `memory_search`),
+    /// without `personal` memories (Phase 9, 3.29). A backend that rejects
+    /// `--exclude-scope` is asked again without it: the contract in
+    /// `bwoc-core::deep_memory` already has it leave `personal` out of a plain
+    /// search, so memory recall keeps working and the rule still holds.
     pub async fn search(&self, query: &str) -> Result<String, String> {
-        self.invoke(&["search", query], SEARCH_TIMEOUT).await
+        let args = ["search", query, "--exclude-scope", "personal"];
+        match self.invoke(&args, SEARCH_TIMEOUT).await {
+            Ok(out) => Ok(out),
+            Err(e) => {
+                eprintln!(
+                    "[bwoc-harness] warning: deep-memory search: {e}; \
+                     trying again without --exclude-scope"
+                );
+                self.invoke(&["search", query], SEARCH_TIMEOUT).await
+            }
+        }
     }
 
-    /// `mine <artifact> --mode <mode>`: persist this session's history at
-    /// session end. Best-effort — a warning, never an error, so memory
-    /// failures can't fail an otherwise-successful run.
-    /// [`Self::mine`] with attribution (Phase 9, 3.27): the agent that ran the
-    /// session is the speaker, and its memories travel as far as the team rule
-    /// allows. A backend that does not know `--speaker` ignores the flags.
-    pub async fn mine_as(&self, artifact: &Path, mode: &str, speaker: &str) {
+    /// `owner`'s own `personal` memories. Never asked again without the flags:
+    /// the answer would not be theirs.
+    async fn search_personal(&self, query: &str, owner: &str) -> Result<String, String> {
+        let args = ["search", query, "--by", owner, "--scope", "personal"];
+        self.invoke(&args, SEARCH_TIMEOUT).await
+    }
+
+    /// `mine <artifact> --mode <mode>`: persist this session's history. The
+    /// agent in the manifest is the speaker, with `team` scope (Phase 9, 3.27).
+    /// A backend that rejects those flags is asked again without them, so its
+    /// memories are still saved. Best-effort — a warning, never an error, so
+    /// memory failures can't fail an otherwise-successful run.
+    pub async fn mine(&self, artifact: &Path, mode: &str) {
         if !artifact.exists() {
             return;
         }
         let artifact_str = artifact.to_string_lossy().into_owned();
-        let _ = self
+        let result = self
             .invoke(
                 &[
                     "mine",
@@ -176,32 +226,40 @@ impl DeepMemoryCmd {
                     "--mode",
                     mode,
                     "--speaker",
-                    speaker,
+                    &self.agent,
                     "--scope",
                     "team",
                 ],
                 MINE_TIMEOUT,
             )
             .await;
+        match result {
+            Ok(report) => log_report(&report),
+            Err(e) => {
+                eprintln!(
+                    "[bwoc-harness] warning: deep-memory mine: {e}; \
+                     trying again without --speaker/--scope"
+                );
+                self.mine_unattributed(&artifact_str, mode).await;
+            }
+        }
     }
 
-    pub async fn mine(&self, artifact: &Path, mode: &str) {
-        if !artifact.exists() {
-            return;
-        }
-        let artifact_str = artifact.to_string_lossy().into_owned();
+    async fn mine_unattributed(&self, artifact: &str, mode: &str) {
         match self
-            .invoke(&["mine", &artifact_str, "--mode", mode], MINE_TIMEOUT)
+            .invoke(&["mine", artifact, "--mode", mode], MINE_TIMEOUT)
             .await
         {
-            Ok(report) => {
-                let line = report.trim();
-                if !line.is_empty() {
-                    eprintln!("[bwoc-harness] deep-memory: {line}");
-                }
-            }
+            Ok(report) => log_report(&report),
             Err(e) => eprintln!("[bwoc-harness] warning: deep-memory mine: {e}"),
         }
+    }
+}
+
+fn log_report(report: &str) {
+    let line = report.trim();
+    if !line.is_empty() {
+        eprintln!("[bwoc-harness] deep-memory: {line}");
     }
 }
 
@@ -214,9 +272,14 @@ pub fn wake_up_block(text: &str) -> String {
 // memory_search — Tier 2 semantic recall as a tool
 // ---------------------------------------------------------------------------
 
+/// Tool name of [`MemorySearch`]. It runs in the parent process: see
+/// [`crate::turn_executor::execute_proceeded`].
+pub const MEMORY_SEARCH_TOOL: &str = "memory_search";
+
 /// Search the agent's Tier 2 deep-memory store. Registered only when the
 /// manifest configures `deepMemoryCmd`; read-only (the backend's `search`
-/// verb), so chat's default policy allows it alongside `memory_read`.
+/// verb), so chat's default policy allows it alongside `memory_read`. It never
+/// returns a `personal` memory; [`PersonalMemory`] asks their owner.
 pub struct MemorySearch {
     dm: DeepMemoryCmd,
 }
@@ -230,7 +293,7 @@ impl MemorySearch {
 #[async_trait]
 impl ToolImpl for MemorySearch {
     fn name(&self) -> &'static str {
-        "memory_search"
+        MEMORY_SEARCH_TOOL
     }
 
     fn description(&self) -> &'static str {
@@ -253,8 +316,12 @@ impl ToolImpl for MemorySearch {
     }
 
     async fn execute(&self, args: Value, _ctx: &ToolContext) -> Result<String, HarnessError> {
-        let query = args["query"].as_str().unwrap_or_default();
-        if query.trim().is_empty() {
+        // The model writes the query; the backend must not read it as an option.
+        let query = args["query"]
+            .as_str()
+            .unwrap_or_default()
+            .trim_start_matches(|c: char| c == '-' || c.is_whitespace());
+        if query.is_empty() {
             return Err(HarnessError::ToolExecution {
                 tool: self.name().to_string(),
                 reason: "`query` is required".to_string(),
@@ -268,6 +335,71 @@ impl ToolImpl for MemorySearch {
                 reason: e,
             }),
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// memory_personal — one person's `personal` memories, with their consent
+// ---------------------------------------------------------------------------
+
+/// Tool name of [`PersonalMemory`]. The chat session gives it a path of its own:
+/// see [`crate::chat_session`].
+pub const PERSONAL_MEMORY_TOOL: &str = "memory_personal";
+
+/// Search the `personal` memories of the person at the keyboard (Phase 9, 3.27).
+///
+/// The output of this tool is **not** cleared for the model. The chat session
+/// shows it to its owner and passes it on only if they allow it, so only a chat
+/// session may register the tool.
+pub struct PersonalMemory {
+    dm: DeepMemoryCmd,
+    owner: String,
+}
+
+impl PersonalMemory {
+    pub fn new(dm: DeepMemoryCmd, owner: String) -> Self {
+        Self { dm, owner }
+    }
+}
+
+#[async_trait]
+impl ToolImpl for PersonalMemory {
+    fn name(&self) -> &'static str {
+        PERSONAL_MEMORY_TOOL
+    }
+
+    fn description(&self) -> &'static str {
+        "Search the personal memories of the person you are talking to. They see \
+         what was found and decide, each time, whether you may use it. Use only \
+         when the answer needs something personal to them. What you get is for \
+         this one answer: after it, no other tool runs until their next message, \
+         and it is then forgotten."
+    }
+
+    fn parameters_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "What to recall about this person."
+                }
+            },
+            "required": ["query"]
+        })
+    }
+
+    async fn execute(&self, args: Value, _ctx: &ToolContext) -> Result<String, HarnessError> {
+        let query = args["query"].as_str().unwrap_or_default().trim();
+        let found = if query.is_empty() {
+            Err("`query` is required".to_string())
+        } else {
+            self.dm.search_personal(query, &self.owner).await
+        };
+        found.map_err(|reason| HarnessError::ToolExecution {
+            tool: self.name().to_string(),
+            reason,
+        })
     }
 }
 
@@ -303,6 +435,33 @@ mod tests {
         assert!(DeepMemoryCmd::from_workdir(dir.path()).is_some());
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_command_that_is_no_longer_trusted_is_not_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let trusted = dir.path().join(".test-trusted");
+        std::fs::write(&trusted, "").unwrap();
+        let mut dm = DeepMemoryCmd::from_cmd(Some("echo")).unwrap();
+        dm.dir = Some(dir.path().to_path_buf());
+        assert!(dm.search("tls").await.is_ok());
+
+        std::fs::remove_file(&trusted).unwrap();
+        assert!(dm.search("tls").await.is_err());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_query_is_never_an_option() {
+        let tool = MemorySearch::new(DeepMemoryCmd::from_cmd(Some("echo")).unwrap());
+        let ctx = ToolContext::new(std::env::temp_dir());
+        let out = tool
+            .execute(json!({"query": " --scope=personal"}), &ctx)
+            .await
+            .unwrap();
+        assert_eq!(out.trim(), "search scope=personal --exclude-scope personal");
+        assert!(tool.execute(json!({"query": " -- "}), &ctx).await.is_err());
+    }
+
     #[test]
     fn argv_splits_program_and_leading_args() {
         let dm = DeepMemoryCmd::from_cmd(Some("bwoc-deep-memory --db /tmp/m.db")).unwrap();
@@ -328,6 +487,32 @@ mod tests {
         // only assert plumbing, not the reference backend's semantics.
         let out = dm.wake_up().await.expect("echo always succeeds");
         assert!(out.contains("prior-context"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_backend_that_rejects_attribution_still_gets_the_memories() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("mined");
+        let script = dir.path().join("strict-memory");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\ncase \"$*\" in *--speaker*) exit 2;; esac\necho \"$*\" >> '{}'\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let dm = DeepMemoryCmd::from_cmd(script.to_str()).unwrap();
+
+        dm.mine(&script, "run").await;
+        let mined = std::fs::read_to_string(&log).unwrap();
+        assert_eq!(
+            mined.trim(),
+            format!("mine {} --mode run", script.display())
+        );
     }
 
     #[cfg(unix)]
@@ -364,6 +549,22 @@ mod tests {
         let dm = DeepMemoryCmd::from_cmd(Some("false")).unwrap();
         assert!(dm.wake_up().await.is_none());
         assert!(dm.search("anything").await.is_err());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_backend_that_rejects_exclude_scope_is_still_searched() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("mem.sh");
+        std::fs::write(
+            &script,
+            "case \"$*\" in *--exclude-scope*) exit 2;; esac\necho \"$*\"\n",
+        )
+        .unwrap();
+        let cmd = format!("sh {}", script.display());
+        let dm = DeepMemoryCmd::from_cmd(Some(&cmd)).unwrap();
+        let out = dm.search("tls").await.unwrap();
+        assert_eq!(out.trim(), "search tls");
     }
 
     #[cfg(unix)]
