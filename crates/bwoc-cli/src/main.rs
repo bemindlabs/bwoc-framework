@@ -1288,7 +1288,8 @@ enum MemoryAction {
     },
     /// Search memory. Tier 1 (default): case-insensitive substring match across
     /// `.bwoc/memory/` entries. `--tier 2 <query> <agent>`: the agent's deep-memory
-    /// backend (`deepMemoryCmd search "<query>"`).
+    /// backend (`deepMemoryCmd search "<query>"`), in the agent's directory and
+    /// in the workspace if it has a store in both.
     Search {
         /// Substring (tier 1) or query (tier 2) to search for.
         query: String,
