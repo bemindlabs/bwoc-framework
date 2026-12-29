@@ -1843,6 +1843,7 @@ async fn run_chat_mode(
     // the whole session regardless of how it ended.
     if let Some(dm) = &deep_memory {
         let mode = if headless { "served" } else { "chat" };
+        bwoc_harness::deep_memory::ignore_hangup();
         dm.mine(&session_path, mode).await;
     }
 

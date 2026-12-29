@@ -1119,6 +1119,18 @@ where
         // where `run_loop` does.
         session_trust.observe(history);
         for call in &tool_calls {
+            // Cancelled at a prompt earlier in this batch: ask about nothing
+            // more. Each prompt would also take an input line, the next `Cancel`
+            // or `Quit` among them, as its answer.
+            if pending.cancel {
+                let msg = format!(
+                    "CANCELLED by operator: `{}` did not run",
+                    call.function.name
+                );
+                emit_tool_result(out, call, false, &msg).await?;
+                history.push(ChatMessage::refused_call(call.id.clone(), msg));
+                continue;
+            }
             let personal = call.function.name == PERSONAL_MEMORY_TOOL;
             // A personal memory is in this turn: any other tool could carry it
             // to a file, another agent or the network.
@@ -2349,6 +2361,43 @@ mod tests {
         .await;
         let events = parse(&lines);
         assert!(events.iter().any(|e| matches!(e, ChatEvent::Cancelled)));
+    }
+
+    /// The TUI quits with one `Cancel` per open message and then `Quit`. A
+    /// prompt left in the batch would take the second one as its answer.
+    #[tokio::test]
+    async fn a_cancelled_batch_asks_about_nothing_more() {
+        let tmp = TempDir::new().unwrap();
+        let ctx = ToolContext::new(tmp.path());
+        let policy = Policy {
+            default_mode: Mode::Ask,
+            tools: HashMap::new(),
+            patterns: Vec::new(),
+            ..Default::default()
+        };
+        let mut three = tool_call_response("write_file", r#"{"path":"a.txt","content":"x"}"#);
+        let calls = three.choices[0].message.tool_calls.as_mut().unwrap();
+        for id in ["call-2", "call-3"] {
+            let mut call = calls[0].clone();
+            call.id = id.to_string();
+            calls.push(call);
+        }
+        let lines = run_scripted(
+            vec![three, final_response("typed ahead")],
+            policy,
+            "{\"type\":\"user\",\"text\":\"write them\"}\n\
+             {\"type\":\"user\",\"text\":\"typed ahead\"}\n\
+             {\"type\":\"cancel\"}\n\
+             {\"type\":\"cancel\"}\n\
+             {\"type\":\"quit\"}\n",
+            ctx,
+        )
+        .await;
+        let asked = parse(&lines)
+            .iter()
+            .filter(|e| matches!(e, ChatEvent::PermissionRequest { .. }))
+            .count();
+        assert!(asked <= 2, "asked {asked} times: {lines:?}");
     }
 
     #[tokio::test]
