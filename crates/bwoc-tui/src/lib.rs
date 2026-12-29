@@ -29,12 +29,14 @@
 //! Keys: Enter sends the input buffer as `ChatInput::User`; on a pending
 //! permission request `a`/`d` allow/deny (only on an empty input line, once the
 //! prompt has been up for a moment, so a prompt that appears mid-sentence never
-//! consumes typed letters); Ctrl-C sends `Quit`, restores the terminal, and
-//! exits. In a single session, `/` opens a command menu and `@` completes
+//! consumes typed letters); Ctrl-C stops a running turn, sends `Quit`, waits a
+//! moment while the harness saves the chat to deep memory (see `closing`),
+//! restores the terminal, and exits. In a single session, `/` opens a command menu and `@` completes
 //! project files (see the `complete` module). In the fleet, a line that
 //! begins with `@<agent>` routes the rest of the message to that fleet member's
 //! live session (opening its pane and switching to it).
 
+mod closing;
 mod complete;
 mod markdown;
 mod panel;
@@ -49,13 +51,16 @@ use std::process::{ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
+use closing::Closing;
 use session::{AgentInfo, Session, SessionConfig, fetch_fleet};
 
 use bwoc_core::chat_proto::{ChatEvent, ChatInput};
 use bwoc_core::design;
 use bwoc_core::manifest::Manifest;
 use bwoc_core::trust::Principal;
-use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
+use crossterm::event::{
+    self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
+};
 use crossterm::execute;
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
@@ -269,6 +274,8 @@ pub fn run(args: TuiArgs) -> i32 {
     // pane (`/session`, `/new`): they are their own sessions.
     let mut panes = Panes::new(harness.to_string_lossy().into_owned());
 
+    // The main session's last state, to show a note on while quitting.
+    let mut last_app: Option<App> = None;
     let result = loop {
         let mut argv = harness_argv(
             &args.agent_path,
@@ -301,7 +308,7 @@ pub fn run(args: TuiArgs) -> i32 {
         // Reader thread: child stdout → ChatEvent → channel.
         let stdout = child.stdout.take().expect("stdout piped above");
         let (tx, rx) = mpsc::channel::<ChatEvent>();
-        let reader = std::thread::spawn(move || {
+        std::thread::spawn(move || {
             let buf = BufReader::new(stdout);
             for line in buf.lines() {
                 let Ok(line) = line else { break };
@@ -334,10 +341,16 @@ pub fn run(args: TuiArgs) -> i32 {
         panes.defaults = (backend_name.clone(), model.clone(), endpoint.clone());
         let flow = event_loop(&mut term, &mut app, &rx, stdin, &mut panes);
 
-        // Reap this harness before the next one starts (or before we leave).
-        let _ = child.kill();
-        let _ = child.wait();
-        let _ = reader.join();
+        // It was told to quit, and may still be saving the conversation. That
+        // goes for a `/settings` restart too: the new runtime may not start,
+        // and saving the same text again adds nothing.
+        if app.ready {
+            panes.closing.push(Closing::new(child, rx, app.done));
+        } else {
+            // Still starting: it has nothing to save, and does not read `Quit`.
+            let _ = child.kill();
+            let _ = child.wait();
+        }
 
         match flow {
             Ok(Flow::Switch { id, file }) => {
@@ -354,10 +367,25 @@ pub fn run(args: TuiArgs) -> i32 {
                     max_context: rt.max_context,
                 });
             }
-            Ok(_) => break Ok(()),
+            Ok(_) => {
+                last_app = Some(app);
+                break Ok(());
+            }
             Err(e) => break Err(e),
         }
     };
+
+    // Everything still open quits at once, so the waits do not add up.
+    let mut closing = std::mem::take(&mut panes.closing);
+    closing.extend(panes.side.drain(..).filter_map(AgentPane::close));
+    let mut left = wait_for_saves(closing, |note| {
+        if let Some(app) = last_app.as_mut() {
+            app.note(note);
+            term.draw(|f| draw_frame(f, app))?;
+        }
+        Ok(())
+    });
+    left.killed += panes.killed;
 
     // Explicit restore on the happy path; disarm the guard so it doesn't restore
     // a second time (the guard remains armed only for the panic path).
@@ -365,6 +393,7 @@ pub fn run(args: TuiArgs) -> i32 {
         eprintln!("bwoc chat --tui: warning — failed to restore terminal: {e}");
     }
     terminal_guard.disarm();
+    report_left(&left);
 
     match result {
         Ok(()) => 0,
@@ -581,6 +610,11 @@ struct App {
     /// A turn is running (between sending a message and its `TurnEnd`). `Esc`
     /// cancels it; between turns `Esc` is ordinary input.
     busy: bool,
+    /// The harness has started and reads input.
+    ready: bool,
+    /// Messages sent that have no `TurnEnd` yet: the running turn, and any
+    /// typed ahead of it.
+    open_turns: usize,
     /// Session management for `/session`, `/sessions`, `/new` and `/fork`.
     /// `None` in a fleet pane or an agent session — those commands then say so.
     sessions: Option<std::rc::Rc<dyn SessionControl>>,
@@ -663,6 +697,8 @@ impl App {
             after_ready: None,
             agents: None,
             busy: false,
+            ready: false,
+            open_turns: 0,
             sessions: None,
             session_id: None,
             environment: None,
@@ -674,6 +710,12 @@ impl App {
             panel_open: true,
             cost_usd: None,
         }
+    }
+
+    /// Add a line and scroll to it.
+    fn note(&mut self, line: &str) {
+        self.conversation.push(line.to_string());
+        self.scroll = 0;
     }
 
     /// Re-read the context pane's disk facts (branch, workspace, agents).
@@ -1004,6 +1046,7 @@ impl App {
                 backend,
                 tools,
             } => {
+                self.ready = true;
                 self.tools = tools;
                 self.conversation.clear();
                 self.conversation
@@ -1144,6 +1187,7 @@ impl App {
                 cost_usd,
             } => {
                 self.busy = false;
+                self.open_turns = self.open_turns.saturating_sub(1);
                 self.turns = self.turns.saturating_add(1);
                 self.refresh_panel();
                 if cost_usd.is_some() {
@@ -1306,6 +1350,46 @@ fn send_input(stdin: &mut ChildStdin, input: &ChatInput) -> io::Result<()> {
     stdin.flush()
 }
 
+/// Wait for the harnesses in `closing` to stop and save, still on the TUI's
+/// screen: in raw mode a second Ctrl-C arrives here as a key and leaves the
+/// save running, where on the plain terminal it would interrupt the save.
+fn wait_for_saves(
+    closing: Vec<Closing>,
+    mut draw: impl FnMut(&str) -> io::Result<()>,
+) -> closing::Left {
+    let start = std::time::Instant::now();
+    let mut shown = None;
+    closing::wait(closing, closing::SAVE_WAIT, |saving| {
+        // Most sessions end at once; say something only when one does not.
+        if start.elapsed() >= Duration::from_millis(150) && shown != Some(saving) {
+            shown = Some(saving);
+            draw(if saving {
+                "● saving this chat to memory… Ctrl-C leaves now, and saving goes on"
+            } else {
+                "● stopping what is running… Ctrl-C leaves now, without saving"
+            })?;
+        }
+        Ok(event::poll(Duration::from_millis(20))?
+            // A press only: Windows also reports the release of the first one.
+            && matches!(event::read()?, Event::Key(k)
+                if k.kind == KeyEventKind::Press && is_quit_key(k.code, k.modifiers)))
+    })
+}
+
+/// Say, on the restored terminal, what quitting did not wait for.
+fn report_left(left: &closing::Left) {
+    if left.saving > 0 {
+        eprintln!("bwoc chat --tui: still saving to memory in the background");
+    }
+    if left.killed > 0 {
+        eprintln!(
+            "bwoc chat --tui: something was still running in a chat and was ended, so that chat \
+             was not saved to memory; it will be, without the unfinished turn, when you next \
+             continue it and quit"
+        );
+    }
+}
+
 fn event_loop(
     term: &mut Terminal<CrosstermBackend<io::Stdout>>,
     app: &mut App,
@@ -1356,8 +1440,7 @@ fn event_loop(
         }
 
         if app.done {
-            // Best-effort polite quit; ignore a broken pipe (child already gone).
-            let _ = send_input(&mut stdin, &ChatInput::Quit);
+            closing::ask_to_quit(&mut stdin, app.open_turns);
             return Ok(Flow::Quit);
         }
 
@@ -1367,7 +1450,7 @@ fn event_loop(
                     dirty = true;
                     // Ctrl-C ends everything, whichever pane has focus.
                     if is_quit_key(key.code, key.modifiers) {
-                        let _ = send_input(&mut stdin, &ChatInput::Quit);
+                        closing::ask_to_quit(&mut stdin, app.open_turns);
                         return Ok(Flow::Quit);
                     }
                     // Ctrl-L cycles the layout while agent panes are open.
@@ -1410,7 +1493,7 @@ fn event_loop(
                         // Polite quit before we tear down the terminal (or
                         // restart the harness on another conversation).
                         flow => {
-                            let _ = send_input(&mut stdin, &ChatInput::Quit);
+                            closing::ask_to_quit(&mut stdin, app.open_turns);
                             return Ok(flow);
                         }
                     }
@@ -1568,6 +1651,7 @@ fn handle_key(app: &mut App, stdin: &mut ChildStdin, key: KeyEvent) -> io::Resul
             }
             app.conversation.push(format!("you: {text}"));
             app.busy = true;
+            app.open_turns += 1;
             let text = match &app.workdir {
                 Some(root) => {
                     let (expanded, report) = complete::expand_mentions(&text, root);
@@ -1794,6 +1878,7 @@ fn run_slash(app: &mut App, stdin: &mut ChildStdin, cmd: complete::Slash) -> io:
             } else if let Some(text) = app.last_sent.clone() {
                 app.conversation.push(format!("you: {text}"));
                 app.busy = true;
+                app.open_turns += 1;
                 send_input(
                     stdin,
                     &ChatInput::User {
@@ -2031,6 +2116,12 @@ struct AgentPane {
     session: Session,
 }
 
+impl AgentPane {
+    fn close(self) -> Option<Closing> {
+        self.session.close(&self.app)
+    }
+}
+
 /// The agent panes beside the main session, and which pane has focus
 /// (`0` = the main session, `i` = `side[i - 1]`).
 struct Panes {
@@ -2039,6 +2130,11 @@ struct Panes {
     /// Index into [`complete::LAYOUTS`].
     layout: usize,
     harness_bin: String,
+    /// Conversations that were left (`/new`, `/session`, `/fork`, `/quit` in an
+    /// agent pane) and may still be saving, while the TUI goes on.
+    closing: Vec<Closing>,
+    /// How many of them did not stop in time and were ended.
+    killed: usize,
     /// Main session's backend, model and endpoint — an agent's manifest
     /// overrides them, as in fleet mode.
     defaults: (String, Option<String>, String),
@@ -2051,6 +2147,8 @@ impl Panes {
             focus: 0,
             layout: 0,
             harness_bin,
+            closing: Vec::new(),
+            killed: 0,
             defaults: (String::new(), None, DEFAULT_ENDPOINT.to_string()),
         }
     }
@@ -2068,6 +2166,7 @@ impl Panes {
 
     /// Apply every agent session's pending events. `true` when anything changed.
     fn drain(&mut self) -> bool {
+        self.killed += closing::sweep(&mut self.closing);
         let mut changed = false;
         for p in &mut self.side {
             for ev in p.session.rx.try_iter().collect::<Vec<_>>() {
@@ -2213,7 +2312,8 @@ impl Panes {
         let p = &mut self.side[i];
         match handle_key(&mut p.app, p.session.stdin_mut(), key)? {
             Flow::Quit => {
-                self.side.remove(i);
+                let pane = self.side.remove(i);
+                self.closing.extend(pane.close());
                 self.focus = 0;
             }
             Flow::Layout(name) => {
@@ -2998,6 +3098,10 @@ struct Fleet {
     agents: Vec<AgentInfo>,
     panes: HashMap<String, App>,
     sessions: HashMap<String, Session>,
+    /// Sessions that ended and may still be saving.
+    closing: Vec<Closing>,
+    /// How many of them did not stop in time and were ended.
+    killed: usize,
     selected: usize,
     /// The `Ctrl-P` command palette when open (`None` = closed).
     palette: Option<Palette>,
@@ -3032,6 +3136,8 @@ impl Fleet {
             agents,
             panes: HashMap::new(),
             sessions: HashMap::new(),
+            closing: Vec::new(),
+            killed: 0,
             selected: 0,
             palette: None,
         };
@@ -3201,9 +3307,24 @@ impl Fleet {
             }
         }
         for id in dead {
-            self.sessions.remove(&id);
+            self.close_session(&id);
         }
+        self.killed += closing::sweep(&mut self.closing);
         changed
+    }
+
+    fn close_session(&mut self, id: &str) {
+        if let (Some(session), Some(app)) = (self.sessions.remove(id), self.panes.get(id)) {
+            self.closing.extend(session.close(app));
+        }
+    }
+
+    /// Tell every session to quit, and hand over what is still open.
+    fn close(&mut self) -> Vec<Closing> {
+        for id in self.sessions.keys().cloned().collect::<Vec<_>>() {
+            self.close_session(&id);
+        }
+        std::mem::take(&mut self.closing)
     }
 
     fn switch(&mut self, delta: i32) {
@@ -3263,12 +3384,20 @@ pub fn run_fleet(args: FleetArgs) -> i32 {
 
     let mut fleet = Fleet::new(agents, cfg);
     let result = fleet_event_loop(&mut term, &mut fleet);
+    let closing = fleet.close();
+    let mut left = wait_for_saves(closing, |note| {
+        if let Some(app) = fleet.active_id().and_then(|id| fleet.panes.get_mut(&id)) {
+            app.note(note);
+        }
+        term.draw(|f| draw_fleet(f, &fleet))?;
+        Ok(())
+    });
+    left.killed += fleet.killed;
     if let Err(e) = restore_terminal() {
         eprintln!("bwoc chat --tui: warning — failed to restore terminal: {e}");
     }
     terminal_guard.disarm();
-    // Dropping `fleet` drops each Session → Quit + kill + reap every child.
-    drop(fleet);
+    report_left(&left);
     match result {
         Ok(()) => 0,
         Err(e) => {
@@ -3310,9 +3439,11 @@ fn fleet_send_local(fleet: &mut Fleet, id: &str, text: &str) {
     if text.trim().is_empty() {
         return;
     }
+    let live = fleet.sessions.contains_key(id);
     if let Some(p) = fleet.panes.get_mut(id) {
         p.conversation.push(format!("you: {text}"));
         p.scroll = 0;
+        p.open_turns += usize::from(live);
     }
     if let Some(s) = fleet.sessions.get_mut(id) {
         s.send(&ChatInput::User {
@@ -4202,6 +4333,22 @@ mod tests {
     }
 
     #[test]
+    fn a_message_typed_ahead_keeps_its_turn_open() {
+        let mut app = App::new("a".into(), "ollama");
+        app.open_turns = 2;
+        let end = || ChatEvent::TurnEnd {
+            prompt_tokens: 0,
+            completion_tokens: 0,
+            cost_usd: None,
+        };
+        app.apply(end());
+        assert_eq!(app.open_turns, 1);
+        app.apply(end());
+        app.apply(end());
+        assert_eq!(app.open_turns, 0);
+    }
+
+    #[test]
     fn turn_end_clears_busy_and_keeps_a_reported_cost() {
         let mut app = App::new("a".into(), "ollama");
         app.busy = true;
@@ -4429,6 +4576,8 @@ mod tests {
                 .collect(),
             panes: HashMap::new(),
             sessions: HashMap::new(),
+            closing: Vec::new(),
+            killed: 0,
             selected: 0,
             palette: Some(Palette::default()),
         }

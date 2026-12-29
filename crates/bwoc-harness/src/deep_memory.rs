@@ -256,6 +256,19 @@ impl DeepMemoryCmd {
     }
 }
 
+/// Let the save at the end of a chat outlive its terminal. The chat TUI waits
+/// only a moment for it, and a terminal opened just for the chat then closes,
+/// which sends SIGHUP. `deepMemoryCmd` inherits the setting. The timeouts of
+/// [`DeepMemoryCmd::mine`] still end both.
+pub fn ignore_hangup() {
+    #[cfg(unix)]
+    // SAFETY: SIG_IGN installs no handler, so no code of ours runs in signal
+    // context.
+    unsafe {
+        libc::signal(libc::SIGHUP, libc::SIG_IGN);
+    }
+}
+
 fn log_report(report: &str) {
     let line = report.trim();
     if !line.is_empty() {

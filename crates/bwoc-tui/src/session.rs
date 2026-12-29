@@ -13,6 +13,8 @@ use std::sync::mpsc::{Receiver, Sender};
 use bwoc_core::chat_proto::{ChatEvent, ChatInput};
 use serde::Deserialize;
 
+use crate::closing::{self, Closing};
+
 /// One agent as reported by `bwoc list --json`.
 #[derive(Debug, Clone, Deserialize)]
 pub struct AgentInfo {
@@ -165,7 +167,8 @@ impl SessionConfig {
 
 /// A running chat session bound to one agent.
 pub struct Session {
-    child: Child,
+    /// `None` once [`Session::close`] handed it over.
+    child: Option<Child>,
     stdin: ChildStdin,
     /// Chat events parsed off the child's stdout by the reader thread.
     pub rx: Receiver<ChatEvent>,
@@ -224,7 +227,11 @@ impl Session {
             }
         });
 
-        Ok(Self { child, stdin, rx })
+        Ok(Self {
+            child: Some(child),
+            stdin,
+            rx,
+        })
     }
 
     /// The child's stdin, for the same key handling the main pane uses.
@@ -236,7 +243,9 @@ impl Session {
     /// exited *without* emitting `Bye` (channel disconnect alone can't be told
     /// apart from "no messages yet" via `try_iter`).
     pub fn is_alive(&mut self) -> bool {
-        matches!(self.child.try_wait(), Ok(None))
+        self.child
+            .as_mut()
+            .is_some_and(|c| matches!(c.try_wait(), Ok(None)))
     }
 
     /// Send one input line to the session. Best-effort — a broken pipe means the
@@ -248,14 +257,28 @@ impl Session {
             let _ = self.stdin.flush();
         }
     }
+
+    /// Tell the session, shown in `app`, to quit, and hand over what is left of
+    /// it. `None` when it is still starting: it is then ended (see `Drop`),
+    /// having nothing to save.
+    pub(crate) fn close(mut self, app: &crate::App) -> Option<Closing> {
+        if !app.ready {
+            return None;
+        }
+        closing::ask_to_quit(&mut self.stdin, app.open_turns);
+        let rx = std::mem::replace(&mut self.rx, std::sync::mpsc::channel().1);
+        Some(Closing::new(self.child.take()?, rx, app.done))
+    }
 }
 
 impl Drop for Session {
+    /// Only a session that [`Session::close`] did not hand over gets here with a
+    /// child: end it, so no orphan lingers.
     fn drop(&mut self) {
-        // Ask the session to exit cleanly, then reap so no orphan lingers.
-        self.send(&ChatInput::Quit);
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 }
 
@@ -395,5 +418,57 @@ mod tests {
         // so it must reach the session rather than collapsing to the default.
         let cfg = defaults().with_overrides("ollama", Some("auto".into()), None);
         assert_eq!(cfg.model, "auto");
+    }
+
+    /// The harness says `Bye` before it saves the conversation, so ending it
+    /// right after `Quit` lost the save.
+    #[cfg(unix)]
+    #[test]
+    fn a_closed_session_still_saves() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("harness");
+        let saved = dir.path().join("saved");
+        let script = format!(
+            "#!/bin/sh\ngrep -q quit\necho '{{\"type\":\"bye\"}}'\nsleep 0.3\ntouch '{}'\n",
+            saved.display()
+        );
+        std::fs::write(&bin, script).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let cfg = SessionConfig {
+            harness_bin: bin.to_string_lossy().into_owned(),
+            ..defaults()
+        };
+        // Another test starting a process while the script was open for writing
+        // makes it "text file busy" for a moment.
+        let session = std::iter::repeat_with(|| Session::spawn("a", &cfg))
+            .take(50)
+            .find_map(|s| {
+                s.map_err(|_| std::thread::sleep(std::time::Duration::from_millis(20)))
+                    .ok()
+            })
+            .unwrap();
+        let mut app = crate::App::new("a".into(), "ollama");
+        app.ready = true;
+        let closing = session.close(&app).unwrap();
+        let limit = std::time::Duration::from_secs(20);
+        let left = closing::wait(vec![closing], limit, |_| {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            Ok(false)
+        });
+        assert_eq!(left, closing::Left::default());
+        assert!(saved.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_session_that_is_still_starting_is_ended_at_once() {
+        let cfg = SessionConfig {
+            harness_bin: "yes".into(),
+            ..defaults()
+        };
+        let session = Session::spawn("a", &cfg).unwrap();
+        let app = crate::App::new("a".into(), "ollama");
+        assert!(session.close(&app).is_none());
     }
 }
