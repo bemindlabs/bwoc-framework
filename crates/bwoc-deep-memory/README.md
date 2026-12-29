@@ -35,9 +35,11 @@ Wire it into an agent's `config.manifest.json`:
 
 ```json
 {
-  "deepMemoryCmd": "bwoc-deep-memory --db agents/agent-foo/.bwoc/deep.db --embed-url http://localhost:11434 --embed-model nomic-embed-text"
+  "deepMemoryCmd": "bwoc-deep-memory --db /path/to/workspace/agents/agent-foo/.bwoc/deep.db --embed-url http://localhost:11434 --embed-model nomic-embed-text"
 }
 ```
+
+Use an absolute `--db` path. A relative one, like the default, is resolved against the directory a session was started from, so an agent can end up with more than one store. `bwoc memory search --tier 2` searches the ones in the agent's directory and in the workspace.
 
 Flags take precedence over environment variables over defaults:
 
